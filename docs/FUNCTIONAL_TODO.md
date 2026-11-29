@@ -85,6 +85,12 @@ Multiplayer
 
 ## 完成记录
 
+- 2026-11-29：**wofi 改为主程序 Arch 包硬依赖**：
+  - `distributions/arch/PKGBUILD` 的 `depends` 增加 `wofi`，从 `optdepends` 移除；
+  - 安装 `hackmatrix-git` 时 pacman 会自动安装默认应用菜单，避免用户跳过教程后按 `V` 无法打开 launcher；
+  - `menu_program` 仍可在 `config.yaml` 覆盖为其他启动器；`matrix-server` 包不需要 wofi；
+  - `bash -n` 与 `makepkg --printsrcinfo` 校验通过。
+
 - 2026-11-29：**HackMatrix Menu 新增 Key Control 页**：
   - 集中说明主程序全部键位：config.yaml 可配置项、自由视角/窗口管理、启动器/截图/退出、聊天/确认框/远程控制、Scene Editor、调试/遗留键、鼠标操作；
   - 显示当前 `super_modifier`（Super/Alt）与 `Mod` 语义，并说明窗口聚焦、文本输入等上下文规则；

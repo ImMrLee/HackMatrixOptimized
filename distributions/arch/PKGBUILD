@@ -43,6 +43,9 @@ depends=(
   'pixman'
   'libxkbcommon'
   'libdrm'
+  # Default application menu (V). config.yaml menu_program can override it,
+  # but the packaged desktop expects wofi to be present.
+  'wofi'
 )
 
 makedepends=(
@@ -55,7 +58,6 @@ makedepends=(
   'ninja'
 )
 optdepends=(
-  'wofi: default application menu'
   'xorg-xwayland: run X11 applications'
 )
 
