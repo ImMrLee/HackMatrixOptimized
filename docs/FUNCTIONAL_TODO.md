@@ -85,6 +85,11 @@ Multiplayer
 
 ## 完成记录
 
+- 2026-11-29：**HackMatrix Menu 新增 Key Control 页**：
+  - 集中说明主程序全部键位：config.yaml 可配置项、自由视角/窗口管理、启动器/截图/退出、聊天/确认框/远程控制、Scene Editor、调试/遗留键、鼠标操作；
+  - 显示当前 `super_modifier`（Super/Alt）与 `Mod` 语义，并说明窗口聚焦、文本输入等上下文规则；
+  - 采用窄侧栏可滚动的纵向键位/说明布局；`HACKMATRIX_IMGUI_KEY_CONTROL_TAB=1` 可自动打开该页；单测 98/98 通过。
+
 - 2026-11-28：**Scene Editor 稳定性修复**：
   - `New` 明确为创建空场景实体（仅 `Positionable`，相机前方），Outliner 显示 `Empty Entity`，通过 Inspector 的 `+ Add Component` 添加 Model/Light；
   - 修复选中 `Positionable`-only 实体（New 实体、Wayland 应用、Light 实体等）时崩溃：`emplaceBoundingSphere` / `systems::update` / 选中圈绘制现在都要求同时存在 Model+Positionable；

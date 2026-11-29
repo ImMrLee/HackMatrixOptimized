@@ -81,6 +81,8 @@ HackMatrix 使用 `wofi`.
 
 `System Config` 页可以调音量/静音、屏幕亮度，以及 FOV、可视距离、鼠标灵敏度、相机速度、窗口动画等 HackMatrix 参数。
 
+`Key Control` 页集中列出主程序的全部键位：可配置项、窗口管理、启动器、聊天/退出、Scene Editor 快捷键、调试键和鼠标操作，并显示当前 `super_modifier`（Super/Alt）。
+
 找到 Scene Editor
 
 Scene Editor 是原来的 Entity Editor 重做版：左侧 `Outliner` 显示场景实体和父子层级，支持搜索、选中、`Ctrl` 多选和拖拽 reparent；右侧 `Inspector` 编辑选中实体的 Transform 和组件；中间保留 3D 视野，点击模型可直接选取并显示选中包围圈。`WASD` 移动相机，按住鼠标中键拖动视角；顶部提供 `Move / Rotate / Scale`（快捷键 `Alt+W / Alt+E / Alt+R`）、`Undo / Redo`、`Resume / Pause`；选中后拖动红/绿/蓝 `X/Y/Z` 轴即可移动、旋转或缩放实体，松手提交到多人世界。左下角 `Assets` 会扫描 `vox/`、`assets/`、`models/`，`Add` 导入模型；勾选 `Import as parts` 时按 Assimp 节点拆成多个实体。模型按路径缓存，同一文件只加载一份 GPU 数据。多人连接时结构编辑会锁定，只允许会同步的 Transform 编辑。

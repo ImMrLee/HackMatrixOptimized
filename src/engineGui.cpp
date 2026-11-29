@@ -81,6 +81,7 @@ EngineGui::EngineGui(Engine* engine,
   // with it hidden behind the left-edge tab.
   if (std::getenv("HACKMATRIX_IMGUI_MULTIPLAYER_TAB") != nullptr ||
       std::getenv("HACKMATRIX_IMGUI_SYSTEM_TAB") != nullptr ||
+      std::getenv("HACKMATRIX_IMGUI_KEY_CONTROL_TAB") != nullptr ||
       std::getenv("HACKMATRIX_IMGUI_MENU_OPEN") != nullptr) {
     menuVisible = true;
     menuAnim = 1.0f;
@@ -334,6 +335,15 @@ EngineGui::renderMenu(MultiPlayer::Gui& gui, float fps)
         renderSystemConfig();
         ImGui::EndTabItem();
       }
+      const bool forceKeyControlTab =
+        std::getenv("HACKMATRIX_IMGUI_KEY_CONTROL_TAB") != nullptr;
+      if (ImGui::BeginTabItem("Key Control",
+                              nullptr,
+                              forceKeyControlTab ? ImGuiTabItemFlags_SetSelected
+                                                 : 0)) {
+        renderKeyControls();
+        ImGui::EndTabItem();
+      }
       const bool forceMultiplayerTab =
         std::getenv("HACKMATRIX_IMGUI_MULTIPLAYER_TAB") != nullptr;
       if (ImGui::BeginTabItem("Multiplayer",
@@ -405,6 +415,149 @@ EngineGui::renderMenu(MultiPlayer::Gui& gui, float fps)
   }
   ImGui::End();
   ImGui::PopStyleVar();
+}
+
+void
+EngineGui::renderKeyControls()
+{
+  auto config = Config::singleton();
+  std::string modifierValue =
+    config->get_or<std::string>("key_mappings.super_modifier", "super");
+  std::string modifierLower = modifierValue;
+  std::transform(modifierLower.begin(),
+                 modifierLower.end(),
+                 modifierLower.begin(),
+                 [](unsigned char c) {
+                   return static_cast<char>(std::tolower(c));
+                 });
+  const bool altModifier =
+    !(modifierLower == "super" || modifierLower == "logo" ||
+      modifierLower == "mod4" || modifierLower == "win");
+  const std::string mod = altModifier ? "Alt" : "Super";
+
+  const auto binding = [&](const char* action, const char* fallback) {
+    std::string value = config->get_or<std::string>(
+      std::string("key_mappings.") + action, fallback);
+    if (!value.empty()) {
+      value[0] = static_cast<char>(
+        std::toupper(static_cast<unsigned char>(value[0])));
+    }
+    return value;
+  };
+  const auto section = [](const char* title) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", title);
+    ImGui::Separator();
+  };
+  const auto beginTable = [](const char*) { return true; };
+  const auto endTable = []() {};
+  const auto row = [](const std::string& key, const char* action) {
+    ImGui::TextColored(ImVec4(0.72f, 0.84f, 1.0f, 1.0f), "%s", key.c_str());
+    ImGui::TextWrapped("%s", action);
+    ImGui::Spacing();
+  };
+
+  ImGui::BeginChild("##key_controls_scroll", ImVec2(0.0f, 0.0f), false);
+  ImGui::TextWrapped("Mod = %s", mod.c_str());
+  ImGui::TextWrapped("Mod is key_mappings.super_modifier; use 'alt' for Alt.");
+  ImGui::TextWrapped(
+    "Focused app: plain keys go to app, Mod+ keys go to HackMatrix. Text "
+    "fields consume game keys.");
+
+  section("Configurable (config.yaml)");
+  if (beginTable("##key_configurable")) {
+    row(binding("move_forward", "w"), "Move forward (move_forward)");
+    row(binding("move_back", "s"), "Move backward (move_back)");
+    row(binding("move_left", "a"), "Move left (move_left)");
+    row(binding("move_right", "d"), "Move right (move_right)");
+    row(binding("toggle_cursor", "f"), "Show/hide cursor (toggle_cursor)");
+    row(binding("screenshot", "p"), "Screenshot (screenshot)");
+    row(binding("reload_config", "y"), "Reload config (reload_config)");
+    row(binding("quit", "escape"), "Exit confirmation (quit)");
+    row(mod + "+" + binding("unfocus_app", "e"),
+        "Unfocus focused window (unfocus_app)");
+    row(mod + "+" + binding("close_app", "q"),
+        "Close focused window (close_app fallback)");
+    row(binding("debug_mesh", ","), "Debug remesh (debug_mesh)");
+    row(binding("select", "e"),
+        "Select (select; currently a no-op)");
+    row(modifierValue, "Modifier source (super_modifier)");
+    endTable();
+  }
+
+  section("Window management");
+  if (beginTable("##key_windows")) {
+    row("R", "Focus window under crosshair/pointer");
+    row("G (hold)", "Carry window in front of camera; release to commit");
+    row("Left drag edge", "Resize window; opposite edge/corner stays anchored");
+    row(mod + "+Arrow keys", "Move focused window in screen plane");
+    row(mod + "+[ / ]", "Shrink / enlarge focused window");
+    row(mod + "+- / =", "Shrink / enlarge focused window (alternative)");
+    row(mod + "+1 .. " + mod + "+9", "Focus app hotkey slot 1..9");
+    row("Shift+" + mod + "+1 .. 9",
+        "Swap focused app into a hotkey slot");
+    row(mod + "+Enter", "Launch terminal (no app focus)");
+    endTable();
+  }
+
+  section("Desktop / launcher / exit");
+  if (beginTable("##key_desktop")) {
+    row("V", "Open launcher (wofi)");
+    row("R", "Focus window under crosshair/pointer");
+    row("T", "Open multiplayer chat (connected, no app focus)");
+    row("Esc", "Exit confirmation when no app is focused");
+    row("L", "Save world snapshot under saves/");
+    row("Left click", "Deliver click to aimed window; otherwise place voxel");
+    row("Right click", "Deliver click to aimed window; no world action");
+    row("Wheel", "Scroll window under crosshair/pointer");
+    endTable();
+  }
+
+  section("Chat / dialogs / remote control");
+  if (beginTable("##key_dialogs")) {
+    row("T", "Open chat (multiplayer connected)");
+    row("Enter", "Send chat message / confirm exit dialog");
+    row("Esc", "Close chat / cancel exit dialog");
+    row("Esc", "Release remote window control");
+    row("Other keys", "Forwarded to remote window while controlling");
+    endTable();
+  }
+
+  section("Scene Editor");
+  if (beginTable("##key_scene_editor")) {
+    row("W A S D", "Move the editor camera");
+    row("Mouse middle drag", "Look around in the editor viewport");
+    row("Alt+W / Alt+E / Alt+R", "Move / Rotate / Scale gizmo mode");
+    row("Drag X/Y/Z axis", "Move, rotate or scale selected entities");
+    row("Ctrl+Left click", "Add/remove an entity from multi-selection");
+    row("Ctrl+Z", "Undo transform/reparent");
+    row("Ctrl+Shift+Z / Ctrl+Y", "Redo");
+    row("Drag Outliner row", "Reparent entity");
+    row("Right click Outliner row", "Unparent / focus in Inspector");
+    row("Esc", "Close editor and discard edits since last Save");
+    row("Ctrl+S", "Not bound; use the Save button");
+    endTable();
+  }
+
+  section("Debug / legacy");
+  if (beginTable("##key_debug")) {
+    row("B", "Log block count");
+    row("M", "Run mesh(false)");
+    row(",", "Force remesh");
+    row("/", "Toggle wireframe");
+    row(".", "Open code for looked-at block");
+    row("0", "Increase window animation duration");
+    row("9", "Decrease window animation duration");
+    row("= / +", "Increase camera speed by 0.05");
+    row("- / _", "Decrease camera speed by 0.05");
+    row("Shift+0", "Reset camera speed");
+    row("Y", "Reload config (block-type debug shares this key)");
+    row("E", "Vertical movement is currently a no-op (up/down both bound to E)");
+    row("Delete", "Legacy path throws an error; do not press");
+    endTable();
+  }
+
+  ImGui::EndChild();
 }
 
 void

@@ -381,6 +381,7 @@ makepkg -f
 | `HACKMATRIX_IMGUI_MULTIPLAYER_TAB=1` | 自动打开左侧菜单并强制选中多人游戏标签页（UI 截图/测试） |
 | `HACKMATRIX_IMGUI_MENU_OPEN=1` | 启动时自动打开左侧菜单（UI 截图/测试） |
 | `HACKMATRIX_IMGUI_SYSTEM_TAB=1` | 自动打开左侧菜单并选中 System Config（UI 截图/测试） |
+| `HACKMATRIX_IMGUI_KEY_CONTROL_TAB=1` | 自动打开左侧菜单并选中 Key Control（UI 截图/测试） |
 | `HACKMATRIX_IMGUI_SCENE_EDITOR=1` | 启动时直接打开 Scene Editor（UI 截图/测试） |
 | `HACKMATRIX_IMGUI_SCENE_SELECT_FIRST=1` | 配合上一项，自动选中第一个 Model 实体（UI 截图/测试） |
 | `HACKMATRIX_IMGUI_SCENE_SELECT_ID=N` | 配合上一项，按数据库实体 ID 选中实体（UI 截图/测试） |

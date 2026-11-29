@@ -107,6 +107,7 @@ class EngineGui
   char sceneFilter[256] = {};
   bool sceneShowAppEntities = true;
   void setSceneEditorOpen(bool open);
+  void renderKeyControls();
   bool isSceneEntitySelected(entt::entity entity) const;
   void selectSceneEntity(entt::entity entity, bool additive);
   void pruneSceneSelection();
