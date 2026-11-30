@@ -92,6 +92,10 @@ public:
   {
     return engineGui && engineGui->isExitConfirmOpen();
   }
+  bool isSceneMismatchPromptOpen() const
+  {
+    return engineGui && engineGui->isSceneMismatchPromptOpen();
+  }
   bool isSceneEditorOpen() const
   {
     return engineGui && engineGui->isSceneEditorOpen();

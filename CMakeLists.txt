@@ -868,6 +868,7 @@ if(MATRIX_BUILD_SERVER)
     src/components/Positionable.cpp
     src/persister.cpp
     src/dynamicObject.cpp
+    src/scene_fingerprint.cpp
     src/systems/ApplyRotation.cpp
     src/systems/ApplyTranslation.cpp
     src/systems/Move.cpp

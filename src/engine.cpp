@@ -394,7 +394,7 @@ Engine::frame()
 void
 Engine::disableKeysIfImguiActive() {
   if (ImGui::IsAnyItemActive() || isChatOpen() || isExitConfirmOpen() ||
-      isSceneEditorOpen()) {
+      isSceneMismatchPromptOpen() || isSceneEditorOpen()) {
     controls->disableKeys();
   } else {
     controls->enableKeys();

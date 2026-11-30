@@ -175,6 +175,7 @@ EngineGui::render(double& fps, int frameIndex, vector<double>& frameTimes)
 
   renderChat();
   renderExitConfirm();
+  renderSceneMismatchPrompt();
 
   // Free-look crosshair: the centre ray is what clicks and R aim with, so show
   // it whenever the cursor is grabbed and no window owns the input.
@@ -3052,6 +3053,92 @@ EngineGui::renderChat()
   }
   ImGui::End();
   ImGui::PopStyleColor();
+}
+
+void
+EngineGui::renderSceneMismatchPrompt()
+{
+  auto client = engine ? engine->getClient() : nullptr;
+  if (client.get() != sceneMismatchClient) {
+    sceneMismatchClient = client.get();
+    sceneMismatchPromptOpen = false;
+    sceneMismatchAccepted = false;
+    sceneMismatchPopupRequested = false;
+  }
+
+  if (!client || !client->isConnected()) {
+    sceneMismatchPromptOpen = false;
+    sceneMismatchAccepted = false;
+    sceneMismatchPopupRequested = false;
+    return;
+  }
+
+  // The host/world authority defines the scene; a joining client is the one
+  // that needs the confirmation. The host still sees a warning in the
+  // Multiplayer panel.
+  if (client->isWorldAuthority()) {
+    sceneMismatchPromptOpen = false;
+    sceneMismatchAccepted = false;
+    sceneMismatchPopupRequested = false;
+    return;
+  }
+
+  if (!client->hasSceneMismatch()) {
+    sceneMismatchAccepted = false;
+    return;
+  }
+
+  if (!sceneMismatchAccepted && !sceneMismatchPromptOpen) {
+    sceneMismatchPromptOpen = true;
+    sceneMismatchPopupRequested = true;
+  }
+  if (!sceneMismatchPromptOpen) {
+    return;
+  }
+
+  constexpr const char* kPopupId = "Scene differs##hackmatrix_scene_mismatch";
+  if (sceneMismatchPopupRequested) {
+    ImGui::OpenPopup(kPopupId);
+    sceneMismatchPopupRequested = false;
+  }
+
+  ImGuiViewport* viewport = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos(
+    ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+           viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
+    ImGuiCond_Always,
+    ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSize(ImVec2(460.0f, 0.0f), ImGuiCond_Always);
+  if (ImGui::BeginPopupModal(
+        kPopupId,
+        nullptr,
+        ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+          ImGuiWindowFlags_NoSavedSettings |
+          ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::TextWrapped(
+      "The scene differs, force connect may occur some experience problem. "
+      "Proceed?");
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    if (ImGui::Button("Proceed", ImVec2(110.0f, 0.0f))) {
+      sceneMismatchAccepted = true;
+      sceneMismatchPromptOpen = false;
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", ImVec2(110.0f, 0.0f)) ||
+        ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+      sceneMismatchAccepted = true;
+      sceneMismatchPromptOpen = false;
+      ImGui::CloseCurrentPopup();
+      if (engine) {
+        engine->requestMultiplayerDisconnect();
+      }
+    }
+    ImGui::EndPopup();
+  }
 }
 
 void

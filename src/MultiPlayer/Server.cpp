@@ -132,6 +132,13 @@ Server::broadcastSceneInfo(uint32_t playerID,
 }
 
 void
+Server::setSceneFingerprint(const SceneFingerprint& fingerprint)
+{
+  sceneFingerprint_ = fingerprint;
+  hasSceneFingerprint_ = fingerprint.valid;
+}
+
+void
 Server::setWorldSyncHandler(WorldSyncHandler handler)
 {
   std::lock_guard<std::mutex> lock(worldOutMutex_);
@@ -293,6 +300,15 @@ Server::PollLoop()
           // to the other peers.
           for (const auto& [id, fingerprint] : peerScenes) {
             const auto bytes = encodeSceneInfo(id, fingerprint);
+            ENetPacket* scenePacket = enet_packet_create(
+              bytes.data(), bytes.size(), ENET_PACKET_FLAG_RELIABLE);
+            if (scenePacket != nullptr) {
+              enet_peer_send(event.peer, SCENE_INFO, scenePacket);
+            }
+          }
+          if (hasSceneFingerprint_) {
+            const auto bytes =
+              encodeSceneInfo(kServerAuthorityID, sceneFingerprint_);
             ENetPacket* scenePacket = enet_packet_create(
               bytes.data(), bytes.size(), ENET_PACKET_FLAG_RELIABLE);
             if (scenePacket != nullptr) {

@@ -85,6 +85,13 @@ Multiplayer
 
 ## 完成记录
 
+- 2026-11-30：**场景不一致提示 + 不再禁用窗口共享**：
+  - 场景指纹不一致时弹出 `The scene differs, force connect may occur some experience problem. Proceed?`；`Proceed` 保留连接，`Cancel` 断开；
+  - `canShareWindows()` / `sceneMatches()` 不再因指纹不同拒绝窗口共享、控制、WebRTC 或窗口流消息；
+  - Multiplayer 面板改为显示“Scene differs: window sharing still allowed”，不再显示 disabled；
+  - 专用服务器启动时计算 DB-only 场景指纹（不哈希模型/贴图），通过通道 3 发给新客户端；客户端同时计算 full 与 DB-only 指纹，分别用于普通主机和专用服务器比较；
+  - `matrix-server` 构建加入 `scene_fingerprint.cpp`；98/98 单测通过。
+
 - 2026-11-29：**wofi 改为主程序 Arch 包硬依赖**：
   - `distributions/arch/PKGBUILD` 的 `depends` 增加 `wofi`，从 `optdepends` 移除；
   - 安装 `hackmatrix-git` 时 pacman 会自动安装默认应用菜单，避免用户跳过教程后按 `V` 无法打开 launcher；

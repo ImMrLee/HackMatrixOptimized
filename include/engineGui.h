@@ -185,6 +185,13 @@ class EngineGui
   char chatInput[1024] = {};
   void renderChat();
 
+  // Scene mismatch confirmation for multiplayer connections.
+  bool sceneMismatchPromptOpen = false;
+  bool sceneMismatchAccepted = false;
+  bool sceneMismatchPopupRequested = false;
+  const MultiPlayer::Client* sceneMismatchClient = nullptr;
+  void renderSceneMismatchPrompt();
+
   // Esc-to-exit confirmation dialog.
   bool exitConfirmOpen = false;
   // The Esc press that opened the dialog can still be visible to ImGui for a
@@ -195,6 +202,7 @@ class EngineGui
 public:
   bool isChatOpen() const { return chatOpen; }
   bool isExitConfirmOpen() const { return exitConfirmOpen; }
+  bool isSceneMismatchPromptOpen() const { return sceneMismatchPromptOpen; }
   bool isSceneEditorOpen() const { return sceneEditorOpen; }
   entt::entity getSceneSelection() const { return sceneSelection; }
   // Used by Engine shutdown before its final saveAll(): unsaved editor state

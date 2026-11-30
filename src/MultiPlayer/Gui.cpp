@@ -113,8 +113,9 @@ Gui::Render()
             "Dedicated server: window sharing available (held for joining players)");
         }
       } else if (activeClient->hasSceneMismatch()) {
-        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f),
-                           "Scene mismatch: window sharing disabled");
+        ImGui::TextColored(
+          ImVec4(1.0f, 0.75f, 0.25f, 1.0f),
+          "Scene differs: window sharing still allowed (visual mismatch possible)");
         auto mismatched = activeClient->mismatchedPeers();
         if (!mismatched.empty()) {
           ImGui::SameLine();
@@ -312,7 +313,8 @@ Gui::Render()
             ImGui::TextWrapped(
               "Dedicated server: shares are kept for players who join later; world state comes from the server");
           } else if (sceneMismatch) {
-            ImGui::TextWrapped("Scene mismatch: sharing disabled");
+            ImGui::TextWrapped(
+              "Scene differs: sharing is still allowed; the other scene may look wrong.");
           } else if (!sceneKnown && !selfAuthority) {
             ImGui::TextWrapped(
               "Waiting for peer scene info before sharing");

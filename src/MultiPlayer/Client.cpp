@@ -51,6 +51,7 @@ struct Client::SceneHashJob
   bool ready = false;
   bool failed = false;
   SceneFingerprint fingerprint;
+  SceneFingerprint databaseFingerprint;
   std::string error;
 };
 
@@ -497,8 +498,11 @@ Client::startSceneHash()
         database.setBusyTimeout(3000);
         const auto fingerprint =
           computeSceneFingerprint(database, databaseFile);
+        const auto databaseFingerprint =
+          computeSceneFingerprint(database, databaseFile, false);
         std::lock_guard<std::mutex> lock(job->mutex);
         job->fingerprint = fingerprint;
+        job->databaseFingerprint = databaseFingerprint;
         job->ready = true;
         return;
       } catch (const std::exception& error) {
@@ -525,12 +529,14 @@ Client::pollSceneHash()
   bool ready = false;
   bool failed = false;
   SceneFingerprint fingerprint;
+  SceneFingerprint databaseFingerprint;
   std::string error;
   {
     std::lock_guard<std::mutex> lock(job->mutex);
     ready = job->ready;
     failed = job->failed;
     fingerprint = job->fingerprint;
+    databaseFingerprint = job->databaseFingerprint;
     error = job->error;
   }
   if (!ready && !failed) {
@@ -542,6 +548,7 @@ Client::pollSceneHash()
     {
       std::lock_guard<std::mutex> lock(sceneMutex);
       localScene = fingerprint;
+      localDatabaseScene = databaseFingerprint;
     }
     sceneInfoSent_ = false;
     spdlog::info("MultiPlayer: local scene fingerprint {}", fingerprint.hex());
@@ -569,7 +576,7 @@ Client::handleSceneInfo(const uint8_t* data, std::size_t size)
   {
     std::lock_guard<std::mutex> lock(sceneMutex);
     peerScenes[playerID] = fingerprint;
-    local = localScene;
+    local = playerID == kServerAuthorityID ? localDatabaseScene : localScene;
     mismatch = local.valid && fingerprint.valid && local != fingerprint;
   }
 
@@ -649,8 +656,9 @@ Client::hasSceneMismatch() const
     return false;
   }
   for (const auto& [playerID, fingerprint] : peerScenes) {
-    (void)playerID;
-    if (fingerprint.valid && fingerprint != localScene) {
+    const SceneFingerprint& local =
+      playerID == kServerAuthorityID ? localDatabaseScene : localScene;
+    if (local.valid && fingerprint.valid && fingerprint != local) {
       return true;
     }
   }
@@ -673,39 +681,19 @@ Client::hasPeerSceneInfo() const
 bool
 Client::canShareWindows() const
 {
-  if (!hasLocalScene()) {
-    return false;
-  }
-  if (worldAuthorityID() == kServerAuthorityID) {
-    // The dedicated server owns world state and broadcasts entity/voxel
-    // snapshots. Local databases may legitimately differ in runtime tables
-    // (last saved positions, ServerVoxels, ...); that must not block sharing.
-    return true;
-  }
-  if (isWorldAuthority()) {
-    // In host/relay mode the first client is the world authority and there may
-    // not be any peer yet. It defines the scene, so it can pre-share; late
-    // joiners still validate its fingerprint on receipt.
-    return true;
-  }
-  return hasPeerSceneInfo() && !hasSceneMismatch();
+  // Scene differences are surfaced to the user as a warning, but they no
+  // longer block window sharing. A mismatched scene can look wrong, yet the
+  // user explicitly accepted that risk.
+  return isConnected() && peer != nullptr;
 }
 
 bool
 Client::sceneMatches(uint32_t playerID) const
 {
-  if (worldAuthorityID() == kServerAuthorityID) {
-    // Window metadata and entity transforms come from the server; trust the
-    // server-held world instead of rejecting peers on local DB hash drift.
-    return true;
-  }
-  std::lock_guard<std::mutex> lock(sceneMutex);
-  if (!localScene.valid) {
-    return false;
-  }
-  auto it = peerScenes.find(playerID);
-  return it != peerScenes.end() && it->second.valid &&
-         it->second == localScene;
+  (void)playerID;
+  // Keep accepting window/control/WebRTC messages regardless of the scene
+  // fingerprint. The user is warned when scenes differ and may proceed.
+  return isConnected() && peer != nullptr;
 }
 
 std::vector<uint32_t>
@@ -722,7 +710,9 @@ Client::mismatchedPeers() const
     return result;
   }
   for (const auto& [playerID, fingerprint] : peerScenes) {
-    if (fingerprint.valid && fingerprint != localScene) {
+    const SceneFingerprint& local =
+      playerID == kServerAuthorityID ? localDatabaseScene : localScene;
+    if (local.valid && fingerprint.valid && fingerprint != local) {
       result.push_back(playerID);
     }
   }
@@ -1476,17 +1466,6 @@ Client::handleWindowStream(const uint8_t* data, std::size_t size)
       }
       handleControllerDisconnect(leftOwner);
       removeRemoteWindowsForOwner(leftOwner);
-    }
-    return;
-  }
-
-  if (!hasSceneInfoFor(owner)) {
-    if (type != WindowShareMessageType::Frame) {
-      std::lock_guard<std::mutex> lock(shareMutex);
-      auto& pending = pendingWindowMessages[owner];
-      if (pending.size() < 64) {
-        pending.emplace_back(data, data + size);
-      }
     }
     return;
   }

@@ -1,5 +1,6 @@
 #define ENET_IMPLEMENTATION
 #include "MultiPlayer/Server.h"
+#include "scene_fingerprint.h"
 #include "server/WorldSimulation.h"
 
 #include <atomic>
@@ -11,6 +12,7 @@
 #include <string>
 #include <thread>
 
+#include <SQLiteCpp/SQLiteCpp.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
@@ -83,6 +85,16 @@ main(int argc, char** argv)
   std::signal(SIGTERM, handleSignal);
 
   MultiPlayer::Server server(/*authoritative=*/true);
+  try {
+    SQLite::Database fingerprintDatabase(
+      databasePath, SQLite::OPEN_READONLY);
+    const auto fingerprint = MultiPlayer::computeSceneFingerprint(
+      fingerprintDatabase, databasePath, /*includeAssets=*/false);
+    server.setSceneFingerprint(fingerprint);
+    spdlog::info("scene fingerprint: {}", fingerprint.hex());
+  } catch (const std::exception& exception) {
+    spdlog::warn("scene fingerprint unavailable: {}", exception.what());
+  }
   simulation.setBroadcast([&server](const std::vector<std::uint8_t>& bytes) {
     server.broadcastWorldSync(bytes);
   });

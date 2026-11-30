@@ -308,7 +308,8 @@ void
 hashModelRows(Hasher& hasher,
               SQLite::Database& database,
               const fs::path& projectRoot,
-              std::unordered_set<std::string>& seen)
+              std::unordered_set<std::string>& seen,
+              bool includeAssets)
 {
   hasher.updateString("table");
   hasher.updateString("Model");
@@ -329,14 +330,19 @@ hashModelRows(Hasher& hasher,
     const std::string node = hasNode ? query.getColumn(2).getString() : "";
     hasher.updateString("model-row");
     hasher.updateString(std::to_string(entityId));
-    const std::string normalized = normalizeAssetPath(path, projectRoot);
+    // DB-only fingerprints compare the stored rows verbatim; path
+    // normalization is only meaningful when file contents are also hashed.
+    const std::string normalized =
+      includeAssets ? normalizeAssetPath(path, projectRoot) : path;
     hasher.updateString(normalized);
     hasher.updateString(node);
     if (path.empty()) {
       hasher.updateString("empty-model-path");
       continue;
     }
-    hashModel(hasher, fs::path(path), seen);
+    if (includeAssets) {
+      hashModel(hasher, fs::path(path), seen);
+    }
   }
 }
 
@@ -356,7 +362,8 @@ SceneFingerprint::hex() const
 
 SceneFingerprint
 computeSceneFingerprint(SQLite::Database& database,
-                        const std::string& databaseFile)
+                        const std::string& databaseFile,
+                        bool includeAssets)
 {
   Hasher hasher;
   hasher.updateString(kFingerprintDomain);
@@ -380,7 +387,7 @@ computeSceneFingerprint(SQLite::Database& database,
       continue;
     }
     if (table == "Model") {
-      hashModelRows(hasher, database, projectRoot, seen);
+      hashModelRows(hasher, database, projectRoot, seen, includeAssets);
     } else {
       hashTableRows(hasher,
                     database,
@@ -395,9 +402,11 @@ computeSceneFingerprint(SQLite::Database& database,
 
 SceneFingerprint
 computeSceneFingerprint(EntityRegistry& registry,
-                        const std::string& databaseFile)
+                        const std::string& databaseFile,
+                        bool includeAssets)
 {
-  return computeSceneFingerprint(registry.getDatabase(), databaseFile);
+  return computeSceneFingerprint(
+    registry.getDatabase(), databaseFile, includeAssets);
 }
 
 } // namespace MultiPlayer

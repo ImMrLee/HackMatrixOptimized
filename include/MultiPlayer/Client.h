@@ -82,10 +82,8 @@ public:
   bool isComputingScene() const;
   bool hasSceneMismatch() const;
   bool hasPeerSceneInfo() const;
-  // Window sharing normally waits for a matching peer fingerprint. With the
-  // dedicated server owning the world there may be no peer yet, so a lone
-  // player can pre-share; the server caches the share and replays it to late
-  // joiners, and every receiver still validates the sender's fingerprint.
+  // Window sharing is allowed whenever connected. Scene mismatches are shown
+  // as a warning/prompt but do not disable sharing.
   bool canShareWindows() const;
   bool hasSceneInfoFor(uint32_t playerID) const;
   bool sceneMatches(uint32_t playerID) const;
@@ -290,6 +288,7 @@ private:
 
   mutable std::mutex sceneMutex;
   SceneFingerprint localScene;
+  SceneFingerprint localDatabaseScene;
   std::unordered_map<uint32_t, SceneFingerprint> peerScenes;
 
   mutable std::mutex chatMutex_;

@@ -26,9 +26,10 @@ Arch 包安装后可直接运行 `hackmatrix-server`：包装脚本会把 seed D
 - **拥有世界权威**：在通道 8 上发布 `kServerAuthorityID`（`0xFFFFFFFF`）。客户端向服务器提交体素或实体修改；服务器应用修改、递增序列号，并广播快照或增量更新。后加入的客户端会收到体素与实体快照。
 - 在不依赖 GL 的情况下维护运行时体素覆盖层（`DynamicObjectSpace`）。
 - 管理玩家列表：连接时分配出生点；向新玩家发送所有现有玩家状态；通过通道 9 广播 `PLAYER_JOIN` 和 `PLAYER_UPDATE`；断开连接时广播 `PLAYER_LEAVE`。客户端会在玩家离开时销毁对应的化身实体。
-- 即使没有其他玩家在线，窗口共享仍可工作：连接到专用服务器的客户端可以提前共享窗口。服务器会缓存 `Start`、`Transform` 和 `ControlState`，当新加入者发送场景指纹时再重新播放这些状态。
-  - 在专用服务器模式下，本地数据库哈希漂移不会阻止窗口共享：运行时状态（`Positionable`、`ServerVoxels`）不会计入场景指纹，`sceneMatches()` 会信任服务器拥有的世界状态。
-  - 在客户端权威/中继模式下，指纹仍用于限制窗口共享。
+- 即使没有其他玩家在线，窗口共享仍可工作：连接到专用服务器的客户端可以提前共享窗口。服务器会缓存 `Start`、`Transform` 和 `ControlState`，当新加入者连接时再重新播放这些状态。
+  - 专用服务器启动时计算 **DB-only** 场景指纹（不哈希模型/贴图文件），并在新客户端连接时通过通道 3 发送；客户端用本地 DB-only 指纹比较。
+  - 场景指纹不同不再阻止窗口共享：客户端弹出 `The scene differs, force connect may occur some experience problem. Proceed?`，选择 `Proceed` 后继续连接并允许共享，选择 `Cancel` 断开。
+  - `sceneMatches()` / `canShareWindows()` 不再根据指纹拒绝窗口流、控制或 WebRTC 消息；不一致只影响提示和视觉一致性。
 - 启动现有的 ENet 中继（`MultiPlayer::Server`），接受玩家，并报告已连接玩家、断开玩家和在线人数。
 - **不链接** OpenGL、wlroots、Wayland、X11、GStreamer 或 ImGui。
   - `ldd build/matrix-server` 理论上只应显示 libc、sqlite3、enet（头文件实现）、spdlog/fmt及其依赖。

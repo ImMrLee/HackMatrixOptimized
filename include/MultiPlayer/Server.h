@@ -57,6 +57,9 @@ public:
   void setWorldSyncHandler(WorldSyncHandler handler);
   void broadcastWorldSync(const std::vector<uint8_t>& bytes);
   void sendWorldSyncTo(uint32_t target, const std::vector<uint8_t>& bytes);
+  // Dedicated server scene hash sent to every newcomer. The client compares it
+  // against its DB-only fingerprint so it can warn about a different world.
+  void setSceneFingerprint(const SceneFingerprint& fingerprint);
 
 private:
   ENetHost* server;
@@ -79,6 +82,8 @@ private:
   WorldSyncHandler worldSyncHandler_;
   std::mutex worldOutMutex_;
   std::vector<OutboundWorldSync> worldOutbox_;
+  SceneFingerprint sceneFingerprint_;
+  bool hasSceneFingerprint_ = false;
 };
 
 }

@@ -37,10 +37,15 @@ struct SceneFingerprint
   std::string hex() const;
 };
 
+// includeAssets=false hashes only database rows (Model paths/nodes included),
+// not the referenced model/texture file contents. The dedicated server uses
+// this because it intentionally ships without the client asset tree.
 SceneFingerprint computeSceneFingerprint(SQLite::Database& database,
-                                         const std::string& databaseFile);
+                                         const std::string& databaseFile,
+                                         bool includeAssets = true);
 SceneFingerprint computeSceneFingerprint(EntityRegistry& registry,
-                                         const std::string& databaseFile);
+                                         const std::string& databaseFile,
+                                         bool includeAssets = true);
 
 // Wire format used on the relay channel (channel 3). Fixed size and explicit
 // little-endian fields so both ends agree regardless of struct padding.

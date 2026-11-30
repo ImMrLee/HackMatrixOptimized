@@ -97,6 +97,16 @@ See the [wiki page](https://github.com/collinalexbell/HackMatrix/wiki/Game-Engin
 
 这个菜单还有Multyplayer模式，功能大致是可以让其他使用hackmartix的用户可以加入其他人的环境（有点意思，原作者没有说明这个功能，但我发现这个只是能相互看到各自的头像，不能多窗口互联）
 
+### 多人场景不一致
+
+连接时如果双方场景指纹不同，会弹出：
+
+```text
+The scene differs, force connect may occur some experience problem. Proceed?
+```
+
+选择 `Proceed` 后仍然连接，并且**不会禁用窗口共享**；只是双方场景可能错位或显示异常。选择 `Cancel` 会断开连接。专用服务器会发送 DB-only 指纹，用于检测数据库层面的场景差异。
+
 ### 多人聊天
 
 连接多人模式后，按下 `T` 打开右下角聊天栏：
