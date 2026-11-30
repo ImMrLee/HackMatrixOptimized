@@ -928,6 +928,46 @@ sceneCollectDescendantIds(const std::shared_ptr<EntityRegistry>& registry,
   }
 }
 
+void
+scenePropagateParentTransform(const std::shared_ptr<EntityRegistry>& registry,
+                              entt::entity parent,
+                              const glm::vec3& oldPosition,
+                              const glm::vec3& oldRotation,
+                              float oldScale)
+{
+  auto* parentPositionable = registry->try_get<Positionable>(parent);
+  auto* parentLinks = registry->try_get<Parent>(parent);
+  if (!parentPositionable || !parentLinks || parentLinks->childrenIds.empty()) {
+    return;
+  }
+
+  const glm::quat oldQuat = glm::quat(glm::radians(oldRotation));
+  const glm::quat newQuat = glm::quat(glm::radians(parentPositionable->rotate));
+  const glm::quat deltaQuat = newQuat * glm::inverse(oldQuat);
+  const float scaleFactor =
+    std::abs(oldScale) > 1e-6f ? parentPositionable->scale / oldScale : 1.0f;
+
+  std::unordered_set<int64_t> descendantIds;
+  sceneCollectDescendantIds(registry, parent, descendantIds);
+  for (const int64_t id : descendantIds) {
+    auto entity = registry->locateEntity(static_cast<int>(id));
+    if (!entity.has_value()) {
+      continue;
+    }
+    auto* child = registry->try_get<Positionable>(entity.value());
+    if (!child) {
+      continue;
+    }
+    child->pos = parentPositionable->pos +
+                 deltaQuat * (child->pos - oldPosition) * scaleFactor;
+    child->rotate = glm::degrees(glm::eulerAngles(
+      deltaQuat * glm::quat(glm::radians(child->rotate))));
+    child->scale =
+      std::clamp(child->scale * scaleFactor, 0.01f, 1000.0f);
+    child->damage();
+  }
+}
+
 bool
 sceneIsDescendantOf(const std::shared_ptr<EntityRegistry>& registry,
                     entt::entity candidate,
@@ -1104,10 +1144,10 @@ EngineGui::pruneSceneSelection()
   }
 }
 
-void
-EngineGui::captureSceneBaseline()
+std::vector<EngineGui::SceneEntitySnapshot>
+EngineGui::captureSceneSnapshot()
 {
-  sceneBaseline.clear();
+  std::vector<SceneEntitySnapshot> snapshotList;
   for (auto [entity, persistable] : registry->view<Persistable>().each()) {
     SceneEntitySnapshot snapshot;
     snapshot.entityId = persistable.entityId;
@@ -1165,17 +1205,24 @@ EngineGui::captureSceneBaseline()
       snapshot.bootY = bootable->y;
     }
 
-    sceneBaseline.push_back(std::move(snapshot));
+    snapshotList.push_back(std::move(snapshot));
   }
+  return snapshotList;
+}
+
+void
+EngineGui::captureSceneBaseline()
+{
+  sceneBaseline = captureSceneSnapshot();
   sceneBaselineValid = true;
 }
 
 void
-EngineGui::restoreSceneBaseline()
+EngineGui::restoreSceneSnapshot(
+  const std::vector<SceneEntitySnapshot>& snapshots,
+  bool persist,
+  bool clearHistory)
 {
-  if (!sceneBaselineValid) {
-    return;
-  }
 
   sceneGizmoDragAxis = -1;
   sceneGizmoEntity = entt::null;
@@ -1187,7 +1234,7 @@ EngineGui::restoreSceneBaseline()
   sceneCameraDragActive = false;
 
   std::unordered_set<int64_t> baselineIds;
-  for (const auto& snapshot : sceneBaseline) {
+  for (const auto& snapshot : snapshots) {
     baselineIds.insert(snapshot.entityId);
   }
 
@@ -1206,7 +1253,7 @@ EngineGui::restoreSceneBaseline()
   for (auto [entity, persistable] : registry->view<Persistable>().each()) {
     entitiesById[persistable.entityId] = entity;
   }
-  for (const auto& snapshot : sceneBaseline) {
+  for (const auto& snapshot : snapshots) {
     if (!entitiesById.contains(snapshot.entityId)) {
       entitiesById[snapshot.entityId] =
         registry->createPersistentWithId(snapshot.entityId);
@@ -1214,7 +1261,7 @@ EngineGui::restoreSceneBaseline()
   }
 
   std::vector<entt::entity> transformChanged;
-  for (const auto& snapshot : sceneBaseline) {
+  for (const auto& snapshot : snapshots) {
     const entt::entity entity = entitiesById[snapshot.entityId];
 
     auto* model = registry->try_get<Model>(entity);
@@ -1382,11 +1429,16 @@ EngineGui::restoreSceneBaseline()
   sceneSelection = entt::null;
   sceneAddComponentOpen = false;
   sceneAddComponentEntity = entt::null;
-  sceneUndoStack.clear();
-  sceneRedoStack.clear();
+  if (clearHistory) {
+    sceneUndoStack.clear();
+    sceneRedoStack.clear();
+  }
 
-  // Write the restored baseline back so the database matches the last Save.
-  registry->saveAll();
+  // Baseline restores persist immediately so Close cannot leave DB drift.
+  // Undo/redo snapshots stay in memory until the user presses Save.
+  if (persist) {
+    registry->saveAll();
+  }
   for (const entt::entity entity : transformChanged) {
     if (registry->valid(entity)) {
       commitSceneTransform(entity);
@@ -1395,10 +1447,35 @@ EngineGui::restoreSceneBaseline()
 }
 
 void
+EngineGui::restoreSceneBaseline()
+{
+  if (!sceneBaselineValid) {
+    return;
+  }
+  restoreSceneSnapshot(sceneBaseline, true, true);
+}
+
+void
 EngineGui::saveSceneChanges()
 {
   registry->saveAll();
   captureSceneBaseline();
+}
+
+void
+EngineGui::pushSceneStructureCommand(
+  const std::string& label,
+  const std::vector<SceneEntitySnapshot>& before)
+{
+  auto after = captureSceneSnapshot();
+  pushSceneCommand(
+    SceneCommand{ label,
+                  [this, before]() {
+                    restoreSceneSnapshot(before, false, false);
+                  },
+                  [this, after]() {
+                    restoreSceneSnapshot(after, false, false);
+                  } });
 }
 
 void
@@ -1415,6 +1492,7 @@ void
 EngineGui::deleteSelectedSceneEntities()
 {
   pruneSceneSelection();
+  const auto before = captureSceneSnapshot();
 
   std::unordered_set<int64_t> ids;
   for (const entt::entity entity : sceneSelectionSet) {
@@ -1459,12 +1537,14 @@ EngineGui::deleteSelectedSceneEntities()
   sceneGizmoStartPositions.clear();
   sceneGizmoStartRotations.clear();
   sceneGizmoStartScales.clear();
+  pushSceneStructureCommand("Delete Entity", before);
 }
 
 void
 EngineGui::duplicateSelectedSceneEntities()
 {
   pruneSceneSelection();
+  const auto before = captureSceneSnapshot();
 
   std::vector<entt::entity> sources = sceneSelectionSet;
   if (sources.empty() && sceneSelection != entt::null) {
@@ -1489,6 +1569,7 @@ EngineGui::duplicateSelectedSceneEntities()
   sceneSelection = copies.back();
   sceneAddComponentOpen = false;
   sceneAddComponentEntity = entt::null;
+  pushSceneStructureCommand("Duplicate Entity", before);
 }
 
 bool
@@ -2086,6 +2167,7 @@ EngineGui::importSceneAsset(const std::string& path)
   if (path.empty()) {
     return;
   }
+  const auto before = captureSceneSnapshot();
   const entt::entity entity = registry->createPersistent();
   glm::vec3 spawn(0.0f);
   if (auto* camera = engine ? engine->getCamera() : nullptr) {
@@ -2095,11 +2177,13 @@ EngineGui::importSceneAsset(const std::string& path)
     entity, spawn, glm::vec3(0.0f), glm::vec3(0.0f), 1.0f);
   registry->emplace<Model>(entity, path);
   selectSceneEntity(entity, false);
+  pushSceneStructureCommand("Import Model", before);
 }
 
 void
 EngineGui::importSceneAssetAsParts(const std::string& path)
 {
+  const auto before = captureSceneSnapshot();
   Assimp::Importer importer;
   const aiScene* scene = importer.ReadFile(
     path,
@@ -2178,6 +2262,7 @@ EngineGui::importSceneAssetAsParts(const std::string& path)
   sceneSelection = created.back();
   sceneAddComponentOpen = false;
   sceneAddComponentEntity = entt::null;
+  pushSceneStructureCommand("Import Scene", before);
 }
 
 void
@@ -2570,20 +2655,28 @@ EngineGui::handleSceneGizmoInput(const ImVec2& mouse, bool mouseInView)
     }
     targetIds.insert(registry->get<Persistable>(candidate).entityId);
   };
+  std::vector<entt::entity> selectedRoots;
   if (sceneSelectionSet.empty()) {
-    addTarget(sceneSelection);
+    selectedRoots.push_back(sceneSelection);
+  } else {
+    selectedRoots = sceneSelectionSet;
   }
-  for (const entt::entity selected : sceneSelectionSet) {
+  for (const entt::entity selected : selectedRoots) {
     addTarget(selected);
+    sceneCollectDescendantIds(registry, selected, targetIds);
   }
-  if (sceneGizmoMode == SceneGizmoMode::Translate) {
-    for (const entt::entity selected : sceneSelectionSet) {
-      sceneCollectDescendantIds(registry, selected, targetIds);
-    }
-    if (sceneSelectionSet.empty()) {
-      sceneCollectDescendantIds(registry, sceneSelection, targetIds);
+
+  glm::vec3 pivot(0.0f);
+  int pivotCount = 0;
+  for (const entt::entity selected : selectedRoots) {
+    if (auto* selectedPositionable = registry->try_get<Positionable>(selected)) {
+      pivot += selectedPositionable->pos;
+      ++pivotCount;
     }
   }
+  sceneGizmoPivot = pivotCount > 0
+                      ? pivot / static_cast<float>(pivotCount)
+                      : positionable->pos;
 
   for (const int64_t id : targetIds) {
     auto entity = registry->locateEntity(static_cast<int>(id));
@@ -2653,14 +2746,24 @@ EngineGui::updateSceneGizmoDrag(const ImVec2& mouse)
       delta += 2.0f * kGizmoPi;
     }
     const float degrees = glm::degrees(delta);
+    const glm::quat deltaRotation = glm::angleAxis(
+      glm::radians(degrees), kGizmoAxes[sceneGizmoDragAxis]);
     for (const entt::entity target : sceneGizmoTargets) {
       auto* targetPositionable = registry->try_get<Positionable>(target);
-      const auto start = sceneGizmoStartRotations.find(target);
-      if (!targetPositionable || start == sceneGizmoStartRotations.end()) {
+      const auto startPosition = sceneGizmoStartPositions.find(target);
+      const auto startRotation = sceneGizmoStartRotations.find(target);
+      if (!targetPositionable ||
+          startPosition == sceneGizmoStartPositions.end() ||
+          startRotation == sceneGizmoStartRotations.end()) {
         continue;
       }
-      targetPositionable->rotate[sceneGizmoDragAxis] =
-        start->second[sceneGizmoDragAxis] + degrees;
+      targetPositionable->pos =
+        sceneGizmoPivot +
+        deltaRotation * (startPosition->second - sceneGizmoPivot);
+      const glm::quat startQuat =
+        glm::quat(glm::radians(startRotation->second));
+      targetPositionable->rotate =
+        glm::degrees(glm::eulerAngles(deltaRotation * startQuat));
       targetPositionable->damage();
     }
   } else {
@@ -2670,12 +2773,18 @@ EngineGui::updateSceneGizmoDrag(const ImVec2& mouse)
     const float factor = radius / sceneGizmoStartRadiusPixels;
     for (const entt::entity target : sceneGizmoTargets) {
       auto* targetPositionable = registry->try_get<Positionable>(target);
-      const auto start = sceneGizmoStartScales.find(target);
-      if (!targetPositionable || start == sceneGizmoStartScales.end()) {
+      const auto startPosition = sceneGizmoStartPositions.find(target);
+      const auto startScale = sceneGizmoStartScales.find(target);
+      if (!targetPositionable ||
+          startPosition == sceneGizmoStartPositions.end() ||
+          startScale == sceneGizmoStartScales.end()) {
         continue;
       }
+      targetPositionable->pos =
+        sceneGizmoPivot +
+        (startPosition->second - sceneGizmoPivot) * factor;
       targetPositionable->scale =
-        std::clamp(start->second * factor, 0.01f, 1000.0f);
+        std::clamp(startScale->second * factor, 0.01f, 1000.0f);
       targetPositionable->damage();
     }
   }
@@ -3194,6 +3303,7 @@ EngineGui::renderExitConfirm()
 void
 EngineGui::createNewEntity()
 {
+  const auto before = captureSceneSnapshot();
   const entt::entity newEntity = registry->createPersistent();
 
   // A Scene Editor entity is only useful if it can be placed in the world, so
@@ -3211,6 +3321,7 @@ EngineGui::createNewEntity()
   sceneSelection = newEntity;
   sceneAddComponentOpen = false;
   sceneAddComponentEntity = entt::null;
+  pushSceneStructureCommand("New Entity", before);
 }
 
 void
@@ -3240,11 +3351,13 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::ColorEdit3("Color", (float*)&lightColor);
 
     if (ImGui::Button("Add Light Component")) {
+      const auto before = captureSceneSnapshot();
       if (auto* light = registry->try_get<Light>(entity)) {
         light->color = lightColor;
       } else {
         registry->emplace<Light>(entity, lightColor);
       }
+      pushSceneStructureCommand("Add Light Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == POSITIONABLE_TYPE) {
@@ -3259,8 +3372,10 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::InputFloat("Scale", &scale);
 
     if (ImGui::Button("Add Positionable Component")) {
+      const auto before = captureSceneSnapshot();
       registry->emplace_or_replace<Positionable>(
         entity, position, origin, rotation, scale);
+      pushSceneStructureCommand("Add Positionable Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == MODEL_TYPE) {
@@ -3269,7 +3384,9 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::TextDisabled("e.g. vox/model.obj (Assimp formats supported)");
 
     if (ImGui::Button("Add Model Component")) {
+      const auto before = captureSceneSnapshot();
       registry->emplace_or_replace<Model>(entity, modelPath);
+      pushSceneStructureCommand("Add Model Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == ROTATE_MOVEMENT_TYPE) {
@@ -3281,8 +3398,10 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::InputFloat3("Rotation Axis", glm::value_ptr(axis));
 
     if (ImGui::Button("Add RotateMovement Component")) {
+      const auto before = captureSceneSnapshot();
       registry->emplace_or_replace<RotateMovement>(
         entity, degreesToRotate, degreesPerSecond, axis);
+      pushSceneStructureCommand("Add RotateMovement Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == DOOR_TYPE) {
@@ -3308,12 +3427,14 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::RadioButton("Closed", (int*)&doorState, (int)DoorState::CLOSED);
 
     if (ImGui::Button("Add Door Component")) {
+      const auto before = captureSceneSnapshot();
       auto open =
         RotateMovement{ openDegreesToRotate, openDegreesPerSecond, openAxis };
       auto close = RotateMovement{ closeDegreesToRotate,
                                    closeDegreesPerSecond,
                                    closeAxis };
       registry->emplace_or_replace<Door>(entity, open, close, doorState);
+      pushSceneStructureCommand("Add Door Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == KEY_TYPE) {
@@ -3342,12 +3463,14 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::RadioButton("Unturned", (int*)&turnState, (int)TurnState::UNTURNED);
 
     if (ImGui::Button("Add Turn Component")) {
+      const auto before = captureSceneSnapshot();
       auto turn =
         RotateMovement{ turnDegreesToRotate, turnDegreesPerSecond, turnAxis };
       auto unturn = RotateMovement{ unturnDegreesToRotate,
                                     unturnDegreesPerSecond,
                                     unturnAxis };
       registry->emplace_or_replace<Key>(entity, lockable, turnState, turn, unturn);
+      pushSceneStructureCommand("Add Key Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == LOCK_TYPE) {
@@ -3362,7 +3485,9 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::RadioButton("Unlocked", (int*)&lockState, (int)LockState::UNLOCKED);
 
     if (ImGui::Button("Add Lock Component")) {
+      const auto before = captureSceneSnapshot();
       registry->emplace_or_replace<Lock>(entity, lockPosition, lockTolerance, lockState);
+      pushSceneStructureCommand("Add Lock Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == PARENT_TYPE) {
@@ -3378,8 +3503,10 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
       childrenIds.pop_back();
     }
     if (ImGui::Button("Add Parent Component")) {
+      const auto before = captureSceneSnapshot();
       registry->emplace_or_replace<Parent>(entity, childrenIds);
       childrenIds = vector<int>();
+      pushSceneStructureCommand("Add Parent Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == SCRIPTABLE_TYPE) {
@@ -3389,6 +3516,7 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::RadioButton("Python", (int*)&scriptLanguage, (int)PYTHON);
 
     if (ImGui::Button("Add Scriptable Component")) {
+      const auto before = captureSceneSnapshot();
       if (auto* script = registry->try_get<Scriptable>(entity)) {
         script->language = scriptLanguage;
       } else {
@@ -3397,6 +3525,7 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
       if (registry->all_of<Model, Positionable>(entity)) {
         systems::emplaceBoundingSphere(registry, entity);
       }
+      pushSceneStructureCommand("Add Scriptable Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == TRANSLATE_MOVEMENT_TYPE) {
@@ -3407,8 +3536,10 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::InputFloat("Units/s", &unitsPerSecond);
 
     if (ImGui::Button("Add TranslateMovement Component")) {
+      const auto before = captureSceneSnapshot();
       registry->emplace_or_replace<TranslateMovement>(
         entity, translateDelta, unitsPerSecond);
+      pushSceneStructureCommand("Add TranslateMovement Component", before);
       showAddComponentPanel = false;
     }
   } else if (selectedComponentType == BOOTABLE_TYPE) {
@@ -3434,6 +3565,7 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
     ImGui::RadioButton("False##BootOnStartup", &bootOnStartup, 0);
 
     if (ImGui::Button("Add Bootable Component")) {
+      const auto before = captureSceneSnapshot();
       std::string strName = name;
       optional<std::string> optname;
       if (strName.length() > 0) {
@@ -3447,6 +3579,7 @@ EngineGui::addComponentPanel(entt::entity entity, bool& showAddComponentPanel)
                                   transparent == 1 ? true : false,
                                   optname,
                                   bootOnStartup);
+      pushSceneStructureCommand("Add Bootable Component", before);
       showAddComponentPanel = false;
     }
   }
@@ -3473,7 +3606,9 @@ EngineGui::renderComponentPanel(entt::entity entity)
                       (float*)&light.color);
     if (ImGui::Button(
           ("Delete Component##Light" + to_string((int)entity)).c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->removePersistent<Light>(entity);
+      pushSceneStructureCommand("Delete Light Component", before);
     }
     ImGui::EndGroup();
     ImGui::Spacing();
@@ -3485,6 +3620,7 @@ EngineGui::renderComponentPanel(entt::entity entity)
     auto copiedOrigin = positionable.origin;
     auto copiedRotate = positionable.rotate;
     auto copiedScale = positionable.scale;
+    bool deleted = false;
 
     ImGui::Text("Positioner Component:");
     ImGui::BeginGroup();
@@ -3498,14 +3634,21 @@ EngineGui::renderComponentPanel(entt::entity entity)
                       &positionable.scale);
     if (ImGui::Button(
           ("Delete Component##Positioner" + to_string((int)entity)).c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->removePersistent<Positionable>(entity);
+      pushSceneStructureCommand("Delete Positionable Component", before);
+      deleted = true;
     }
     ImGui::EndGroup();
     ImGui::Spacing();
 
-    if (copiedPos != positionable.pos || positionable.origin != copiedOrigin ||
-        copiedScale != positionable.scale ||
-        copiedRotate != positionable.rotate) {
+    if (!deleted &&
+        (copiedPos != positionable.pos ||
+         positionable.origin != copiedOrigin ||
+         copiedScale != positionable.scale ||
+         copiedRotate != positionable.rotate)) {
+      scenePropagateParentTransform(
+        registry, entity, copiedPos, copiedRotate, copiedScale);
       // systems::update(registry, entity);
       positionable.damage();
     }
@@ -3518,7 +3661,9 @@ EngineGui::renderComponentPanel(entt::entity entity)
     ImGui::TextDisabled("Remove and re-add to change (import lands next).");
     if (ImGui::Button(
           ("Delete Component##Model" + to_string((int)entity)).c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->removePersistent<Model>(entity);
+      pushSceneStructureCommand("Delete Model Component", before);
     }
     ImGui::EndGroup();
     ImGui::Spacing();
@@ -3534,7 +3679,9 @@ EngineGui::renderComponentPanel(entt::entity entity)
     if (ImGui::Button(
           ("Delete Component##RotateMovement" + to_string((int)entity))
             .c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->remove<RotateMovement>(entity);
+      pushSceneStructureCommand("Delete RotateMovement Component", before);
     }
     ImGui::Spacing();
   }
@@ -3552,7 +3699,9 @@ EngineGui::renderComponentPanel(entt::entity entity)
     if (ImGui::Button(
           ("Delete Component##TranslateMovement" + to_string((int)entity))
             .c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->remove<TranslateMovement>(entity);
+      pushSceneStructureCommand("Delete TranslateMovement Component", before);
     }
 
     ImGui::Spacing();
@@ -3594,7 +3743,9 @@ EngineGui::renderComponentPanel(entt::entity entity)
     }
     if (ImGui::Button(
           ("Delete Component##Door" + to_string((int)entity)).c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->removePersistent<Door>(entity);
+      pushSceneStructureCommand("Delete Door Component", before);
     }
     ImGui::Spacing();
   }
@@ -3637,7 +3788,9 @@ EngineGui::renderComponentPanel(entt::entity entity)
     }
     if (ImGui::Button(
           ("Delete Component##Key" + to_string((int)entity)).c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->removePersistent<Key>(entity);
+      pushSceneStructureCommand("Delete Key Component", before);
     }
     ImGui::Spacing();
   }
@@ -3665,7 +3818,9 @@ EngineGui::renderComponentPanel(entt::entity entity)
 
     if (ImGui::Button(
           ("Delete Component##Lock" + to_string((int)entity)).c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->removePersistent<Lock>(entity);
+      pushSceneStructureCommand("Delete Lock Component", before);
     }
     ImGui::EndGroup();
     ImGui::Spacing();
@@ -3680,14 +3835,20 @@ EngineGui::renderComponentPanel(entt::entity entity)
     }
     if (!parent.childrenIds.empty() &&
         ImGui::Button(("- Remove Child##" + to_string((int)entity)).c_str())) {
+      const auto before = captureSceneSnapshot();
       parent.childrenIds.pop_back();
+      pushSceneStructureCommand("Remove Parent Child", before);
     }
     if (ImGui::Button(("+ Add Child##" + to_string((int)entity)).c_str())) {
+      const auto before = captureSceneSnapshot();
       parent.childrenIds.push_back(0);
+      pushSceneStructureCommand("Add Parent Child", before);
     }
     if (ImGui::Button(
           ("Delete Component##Parent" + to_string((int)entity)).c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->removePersistent<Parent>(entity);
+      pushSceneStructureCommand("Delete Parent Component", before);
     }
     ImGui::Spacing();
   }
@@ -3707,7 +3868,9 @@ EngineGui::renderComponentPanel(entt::entity entity)
       systems::editScript(registry, entity);
     }
     if (ImGui::Button(label("Delete Component##Scriptable").c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->removePersistent<Scriptable>(entity);
+      pushSceneStructureCommand("Delete Scriptable Component", before);
     }
     ImGui::Spacing();
   }
@@ -3775,27 +3938,32 @@ EngineGui::renderComponentPanel(entt::entity entity)
     ImGui::RadioButton(label("True##BootOnStartup").c_str(), &bootOnStartup, 1);
     ImGui::RadioButton(
       label("False##BootOnStartup").c_str(), &bootOnStartup, 0);
+    bool deleted = false;
     if (ImGui::Button(label("Delete Component##Bootable").c_str())) {
+      const auto before = captureSceneSnapshot();
       registry->removePersistent<Bootable>(entity);
+      pushSceneStructureCommand("Delete Bootable Component", before);
+      deleted = true;
     }
     ImGui::Spacing();
 
-
-    bootable.cmd = cmd;
-    bootable.args = args;
-    if (string(name) != "") {
-      bootable.name = name;
-    } else {
-      bootable.name = nullopt;
-    }
-    bootable.killOnExit = killOnExit == 1 ? true : false;
-    bootable.transparent = transparent == 1 ? true : false;
-    bootable.bootOnStartup = bootOnStartup == 1 ? true : false;
-    if (oldWidth != width || oldHeight != height || oldX != xy[0] ||
-        oldY != xy[1]) {
-      bootable.x = xy[0];
-      bootable.y = xy[1];
-      systems::resizeBootable(registry, entity, width, height);
+    if (!deleted) {
+      bootable.cmd = cmd;
+      bootable.args = args;
+      if (string(name) != "") {
+        bootable.name = name;
+      } else {
+        bootable.name = nullopt;
+      }
+      bootable.killOnExit = killOnExit == 1 ? true : false;
+      bootable.transparent = transparent == 1 ? true : false;
+      bootable.bootOnStartup = bootOnStartup == 1 ? true : false;
+      if (oldWidth != width || oldHeight != height || oldX != xy[0] ||
+          oldY != xy[1]) {
+        bootable.x = xy[0];
+        bootable.y = xy[1];
+        systems::resizeBootable(registry, entity, width, height);
+      }
     }
   }
 }

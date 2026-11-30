@@ -85,6 +85,13 @@ Multiplayer
 
 ## 完成记录
 
+- 2026-11-30：**Scene Editor 结构 Undo/Redo + 父子变换 + 多选共同中心**：
+  - Undo/Redo 扩展到 New、Delete、Duplicate、模型/场景导入、组件添加/删除、Parent child 增删；结构命令使用完整持久化场景快照，按原 DB ID 恢复实体；
+  - 父节点旋转/缩放时，后代实体会绕父节点/选择中心一起变换；gizmo 与 Inspector 里直接修改父节点 Positionable 都会传播到后代；多选旋转/缩放改为围绕选中实体平均位置（共同 pivot）变换，而不是每个实体各自变换；
+  - 修复 Positionable / Bootable 删除按钮之后的 use-after-free 访问；
+  - 结构 Undo 不立即写库，仍由 Save 持久化；Close 继续恢复上次 Save 基线；
+  - 98/98 单测通过。
+
 - 2026-11-30：**场景不一致提示 + 不再禁用窗口共享**：
   - 场景指纹不一致时弹出 `The scene differs, force connect may occur some experience problem. Proceed?`；`Proceed` 保留连接，`Cancel` 断开；
   - `canShareWindows()` / `sceneMatches()` 不再因指纹不同拒绝窗口共享、控制、WebRTC 或窗口流消息；

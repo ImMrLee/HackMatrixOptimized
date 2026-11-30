@@ -97,6 +97,13 @@ class EngineGui
   bool sceneBaselineValid = false;
   void captureSceneBaseline();
   void restoreSceneBaseline();
+  std::vector<SceneEntitySnapshot> captureSceneSnapshot();
+  void restoreSceneSnapshot(const std::vector<SceneEntitySnapshot>& snapshot,
+                            bool persist,
+                            bool clearHistory);
+  void pushSceneStructureCommand(
+    const std::string& label,
+    const std::vector<SceneEntitySnapshot>& before);
   void saveSceneChanges();
 
   bool sceneEditorOpen = false;
@@ -167,6 +174,7 @@ class EngineGui
   float sceneGizmoStartRadiusPixels = 1.0f;
   glm::vec2 sceneGizmoAxisScreen{ 0.0f };
   float sceneGizmoWorldPerPixel = 0.0f;
+  glm::vec3 sceneGizmoPivot{ 0.0f };
   std::vector<entt::entity> sceneGizmoTargets;
   std::unordered_map<entt::entity, glm::vec3> sceneGizmoStartPositions;
   std::unordered_map<entt::entity, glm::vec3> sceneGizmoStartRotations;
