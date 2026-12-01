@@ -2360,14 +2360,15 @@ EngineGui::importSceneAssetAsParts(const std::string& path)
   };
 
   std::vector<entt::entity> created;
-  std::function<void(aiNode*, const glm::mat4&)> visit =
-    [&](aiNode* node, const glm::mat4& parentWorld) {
+  std::function<void(aiNode*, const glm::mat4&, entt::entity)> visit =
+    [&](aiNode* node, const glm::mat4& parentWorld, entt::entity parentEntity) {
       if (node == nullptr) {
         return;
       }
       const glm::mat4 world =
         parentWorld * toGlm(node->mTransformation);
       const std::string nodeName = node->mName.C_Str();
+      entt::entity createdEntity = entt::null;
       if (node->mNumMeshes > 0 && !nodeName.empty()) {
         glm::vec3 translation(0.0f);
         glm::vec3 scale(1.0f);
@@ -2387,13 +2388,30 @@ EngineGui::importSceneAssetAsParts(const std::string& path)
           glm::degrees(glm::eulerAngles(rotation)),
           std::max(0.001f, uniformScale));
         registry->emplace<Model>(entity, path, nodeName);
+        createdEntity = entity;
         created.push_back(entity);
+
+        if (parentEntity != entt::null && registry->valid(parentEntity)) {
+          if (!registry->any_of<Parent>(parentEntity)) {
+            registry->emplace<Parent>(parentEntity);
+          }
+          auto& parent = registry->get<Parent>(parentEntity);
+          const int childId = static_cast<int>(
+            registry->get<Persistable>(entity).entityId);
+          if (std::find(parent.childrenIds.begin(),
+                        parent.childrenIds.end(),
+                        childId) == parent.childrenIds.end()) {
+            parent.childrenIds.push_back(childId);
+          }
+        }
       }
       for (unsigned int i = 0; i < node->mNumChildren; ++i) {
-        visit(node->mChildren[i], world);
+        visit(node->mChildren[i],
+              world,
+              createdEntity != entt::null ? createdEntity : parentEntity);
       }
     };
-  visit(scene->mRootNode, glm::mat4(1.0f));
+  visit(scene->mRootNode, glm::mat4(1.0f), entt::null);
 
   if (created.empty()) {
     importSceneAsset(path);
@@ -3871,6 +3889,19 @@ EngineGui::renderComponentPanel(entt::entity entity)
         registry->emplace_or_replace<Model>(entity, newPath, node);
         pushSceneStructureCommand("Change Model Path", before);
       }
+    }
+    if (ImGui::Button(
+          ("Reload Model##" + to_string((int)entity)).c_str(),
+          ImVec2(-1.0f, 0.0f))) {
+      const std::string path = model.path;
+      const std::string node = model.node;
+      const auto before = captureSceneSnapshot();
+      Model::invalidateCache(path, node);
+      registry->emplace_or_replace<Model>(entity, path, node);
+      pushSceneStructureCommand("Reload Model", before);
+    }
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("Re-read the model file from disk (after re-export).");
     }
     if (ImGui::Button(
           ("Delete Component##Model" + to_string((int)entity)).c_str())) {

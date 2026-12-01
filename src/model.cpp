@@ -29,6 +29,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
+std::mutex gModelCacheMutex;
+std::unordered_map<std::string, std::shared_ptr<const ModelData>> gModelCache;
+
 std::string
 normalizeSlashes(std::string value)
 {
@@ -459,14 +462,11 @@ TextureFromFile(const char* path, const string& directory, bool gamma)
 std::shared_ptr<const ModelData>
 Model::loadCached(const string& path, const string& node)
 {
-  static std::mutex cacheMutex;
-  static std::unordered_map<std::string, std::shared_ptr<const ModelData>> cache;
-
   const std::string key = modelCacheKey(path) + "|" + node;
   {
-    std::lock_guard<std::mutex> lock(cacheMutex);
-    const auto existing = cache.find(key);
-    if (existing != cache.end()) {
+    std::lock_guard<std::mutex> lock(gModelCacheMutex);
+    const auto existing = gModelCache.find(key);
+    if (existing != gModelCache.end()) {
       return existing->second;
     }
   }
@@ -474,13 +474,20 @@ Model::loadCached(const string& path, const string& node)
   auto data = std::make_shared<ModelData>();
   loadModel(path, node, *data);
 
-  std::lock_guard<std::mutex> lock(cacheMutex);
-  const auto existing = cache.find(key);
-  if (existing != cache.end()) {
+  std::lock_guard<std::mutex> lock(gModelCacheMutex);
+  const auto existing = gModelCache.find(key);
+  if (existing != gModelCache.end()) {
     return existing->second;
   }
-  cache.emplace(key, data);
+  gModelCache.emplace(key, data);
   return data;
+}
+
+void
+Model::invalidateCache(const string& path, const string& node)
+{
+  std::lock_guard<std::mutex> lock(gModelCacheMutex);
+  gModelCache.erase(modelCacheKey(path) + "|" + node);
 }
 
 Model::Model(string path, string node)

@@ -58,6 +58,8 @@ public:
 
   BoundingSphere getBoundingSphere(float scale);
   const std::shared_ptr<const ModelData>& data() const { return modelData; }
+  // Drop one cached model so a re-exported file is re-read on next use.
+  static void invalidateCache(const string& path, const string& node = "");
 
 private:
   std::shared_ptr<const ModelData> modelData;
