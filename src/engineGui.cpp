@@ -533,6 +533,8 @@ EngineGui::renderKeyControls()
     row("Ctrl+Left click", "Add/remove an entity from multi-selection");
     row("Delete", "Delete selected entities");
     row("Ctrl+D", "Duplicate selected entities");
+    row("Ctrl+C / Ctrl+V", "Copy / paste selected entities");
+    row("Shift while dragging", "Snap translation (0.25), rotation (15), scale (0.1)");
     row("Ctrl+Z", "Undo transform/structure edits");
     row("Ctrl+Shift+Z / Ctrl+Y", "Redo");
     row("Drag Outliner row", "Reparent entity");
@@ -1483,6 +1485,138 @@ EngineGui::pushSceneStructureCommand(
                   [this, after]() {
                     restoreSceneSnapshot(after, false, false);
                   } });
+}
+
+entt::entity
+EngineGui::createSceneEntityFromSnapshot(
+  const SceneEntitySnapshot& snapshot,
+  const glm::vec3& offset)
+{
+  const entt::entity entity = registry->createPersistent();
+
+  if (snapshot.hasModel) {
+    registry->emplace<Model>(
+      entity, snapshot.modelPath, snapshot.modelNode);
+  }
+  if (snapshot.hasPositionable) {
+    registry->emplace<Positionable>(entity,
+                                   snapshot.position + offset,
+                                   snapshot.origin,
+                                   snapshot.rotation,
+                                   snapshot.scale);
+  }
+  if (snapshot.hasLight) {
+    registry->emplace<Light>(entity, snapshot.lightColor);
+  }
+  if (snapshot.door.has_value()) {
+    registry->emplace<Door>(entity, snapshot.door.value());
+  }
+  if (snapshot.key.has_value()) {
+    registry->emplace<Key>(entity, snapshot.key.value());
+  }
+  if (snapshot.lock.has_value()) {
+    registry->emplace<Lock>(entity, snapshot.lock.value());
+  }
+  if (snapshot.rotateMovement.has_value()) {
+    registry->emplace<RotateMovement>(
+      entity, snapshot.rotateMovement.value());
+  }
+  if (snapshot.translateMovement.has_value()) {
+    registry->emplace<TranslateMovement>(
+      entity, snapshot.translateMovement.value());
+  }
+  if (snapshot.hasScriptable) {
+    registry->emplace<Scriptable>(
+      entity, snapshot.script, snapshot.scriptLanguage);
+  }
+  if (snapshot.hasBootable) {
+    registry->emplace<Bootable>(entity,
+                                snapshot.bootCmd,
+                                snapshot.bootArgs,
+                                snapshot.bootKillOnExit,
+                                std::nullopt,
+                                snapshot.bootTransparent,
+                                snapshot.bootName,
+                                snapshot.bootOnStartup,
+                                snapshot.bootWidth,
+                                snapshot.bootHeight,
+                                snapshot.bootX,
+                                snapshot.bootY);
+  }
+  return entity;
+}
+
+void
+EngineGui::copySelectedSceneEntities()
+{
+  pruneSceneSelection();
+  std::unordered_set<int64_t> copiedIds;
+  for (const entt::entity entity : sceneSelectionSet) {
+    if (auto* persistable = registry->try_get<Persistable>(entity)) {
+      copiedIds.insert(persistable->entityId);
+    }
+    sceneCollectDescendantIds(registry, entity, copiedIds);
+  }
+  if (copiedIds.empty() && sceneSelection != entt::null) {
+    if (auto* persistable = registry->try_get<Persistable>(sceneSelection)) {
+      copiedIds.insert(persistable->entityId);
+      sceneCollectDescendantIds(registry, sceneSelection, copiedIds);
+    }
+  }
+
+  sceneClipboard.clear();
+  for (const auto& snapshot : captureSceneSnapshot()) {
+    if (copiedIds.contains(snapshot.entityId)) {
+      sceneClipboard.push_back(snapshot);
+    }
+  }
+}
+
+void
+EngineGui::pasteSceneEntities()
+{
+  if (sceneClipboard.empty()) {
+    return;
+  }
+  const auto before = captureSceneSnapshot();
+  const glm::vec3 offset(0.5f, 0.0f, 0.5f);
+
+  std::unordered_map<int64_t, entt::entity> newIds;
+  std::vector<entt::entity> created;
+  created.reserve(sceneClipboard.size());
+  for (const auto& snapshot : sceneClipboard) {
+    const entt::entity entity = createSceneEntityFromSnapshot(snapshot, offset);
+    newIds[snapshot.entityId] = entity;
+    created.push_back(entity);
+  }
+
+  // Rebuild Parent links with the newly created entity IDs. Children that
+  // were not in the copied selection are dropped.
+  for (size_t i = 0; i < sceneClipboard.size(); ++i) {
+    const auto& snapshot = sceneClipboard[i];
+    if (!snapshot.parent.has_value()) {
+      continue;
+    }
+    std::vector<int> children;
+    for (const int oldChildId : snapshot.parent->childrenIds) {
+      const auto mapped = newIds.find(static_cast<int64_t>(oldChildId));
+      if (mapped == newIds.end()) {
+        continue;
+      }
+      const auto& persistable = registry->get<Persistable>(mapped->second);
+      children.push_back(static_cast<int>(persistable.entityId));
+    }
+    registry->emplace<Parent>(created[i], Parent{ children });
+  }
+
+  if (created.empty()) {
+    return;
+  }
+  sceneSelectionSet = created;
+  sceneSelection = created.back();
+  sceneAddComponentOpen = false;
+  sceneAddComponentEntity = entt::null;
+  pushSceneStructureCommand("Paste Entities", before);
 }
 
 void
@@ -2729,7 +2863,12 @@ EngineGui::updateSceneGizmoDrag(const ImVec2& mouse)
     const float dy = mouse.y - sceneGizmoStartMouse.y;
     const float pixelsAlongAxis =
       dx * sceneGizmoAxisScreen.x + dy * sceneGizmoAxisScreen.y;
-    const float worldDelta = pixelsAlongAxis * sceneGizmoWorldPerPixel;
+    float worldDelta = pixelsAlongAxis * sceneGizmoWorldPerPixel;
+    if (ImGui::GetIO().KeyShift) {
+      constexpr float kTranslateSnap = 0.25f;
+      worldDelta =
+        std::round(worldDelta / kTranslateSnap) * kTranslateSnap;
+    }
     const glm::vec3 offset =
       kGizmoAxes[sceneGizmoDragAxis] * worldDelta;
     for (const entt::entity target : sceneGizmoTargets) {
@@ -2752,7 +2891,11 @@ EngineGui::updateSceneGizmoDrag(const ImVec2& mouse)
     while (delta < -kGizmoPi) {
       delta += 2.0f * kGizmoPi;
     }
-    const float degrees = glm::degrees(delta);
+    float degrees = glm::degrees(delta);
+    if (ImGui::GetIO().KeyShift) {
+      constexpr float kRotateSnap = 15.0f;
+      degrees = std::round(degrees / kRotateSnap) * kRotateSnap;
+    }
     const glm::quat deltaRotation = glm::angleAxis(
       glm::radians(degrees), kGizmoAxes[sceneGizmoDragAxis]);
     for (const entt::entity target : sceneGizmoTargets) {
@@ -2777,7 +2920,12 @@ EngineGui::updateSceneGizmoDrag(const ImVec2& mouse)
     const float radius =
       std::hypot(mouse.x - sceneGizmoStartOrigin.x,
                  mouse.y - sceneGizmoStartOrigin.y);
-    const float factor = radius / sceneGizmoStartRadiusPixels;
+    float factor = radius / sceneGizmoStartRadiusPixels;
+    if (ImGui::GetIO().KeyShift) {
+      constexpr float kScaleSnap = 0.1f;
+      factor = std::max(0.01f,
+                        std::round(factor / kScaleSnap) * kScaleSnap);
+    }
     for (const entt::entity target : sceneGizmoTargets) {
       auto* targetPositionable = registry->try_get<Positionable>(target);
       const auto startPosition = sceneGizmoStartPositions.find(target);
@@ -3000,7 +3148,11 @@ EngineGui::renderSceneEditor()
     }
   }
   if (!ImGui::IsAnyItemActive() && ImGui::GetIO().KeyCtrl) {
-    if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
+    if (ImGui::IsKeyPressed(ImGuiKey_C, false)) {
+      copySelectedSceneEntities();
+    } else if (ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+      pasteSceneEntities();
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
       if (ImGui::GetIO().KeyShift) {
         redoSceneEdit();
       } else {
@@ -3067,7 +3219,7 @@ EngineGui::renderSceneEditor()
                      true);
   draw->AddText(ImVec2(viewLeft + 8.0f, sideTop + 24.0f),
                 IM_COL32(210, 220, 235, 190),
-                "WASD move  ·  MMB drag to look  ·  Alt+W/E/R gizmo");
+                "WASD move  ·  MMB drag to look  ·  Alt+W/E/R gizmo  ·  Shift snap");
   draw->PopClipRect();
 }
 

@@ -108,6 +108,12 @@ class EngineGui
   void pushSceneStructureCommand(
     const std::string& label,
     const std::vector<SceneEntitySnapshot>& before);
+  std::vector<SceneEntitySnapshot> sceneClipboard;
+  void copySelectedSceneEntities();
+  void pasteSceneEntities();
+  entt::entity createSceneEntityFromSnapshot(
+    const SceneEntitySnapshot& snapshot,
+    const glm::vec3& offset);
   void saveSceneChanges();
 
   bool sceneEditorOpen = false;
