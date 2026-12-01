@@ -95,6 +95,8 @@ class EngineGui
   };
   std::vector<SceneEntitySnapshot> sceneBaseline;
   bool sceneBaselineValid = false;
+  // Captured when an Inspector field gains focus, consumed when editing ends.
+  std::optional<std::vector<SceneEntitySnapshot>> sceneInspectorEditBefore;
   void captureSceneBaseline();
   void restoreSceneBaseline();
   std::vector<SceneEntitySnapshot> captureSceneSnapshot();

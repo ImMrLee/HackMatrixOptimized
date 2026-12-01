@@ -1040,6 +1040,7 @@ EngineGui::setSceneEditorOpen(bool open)
     sceneGizmoDragAxis = -1;
     sceneGizmoEntity = entt::null;
     sceneCameraDragActive = false;
+    sceneInspectorEditBefore.reset();
     if (controls) {
       controls->beginPointerMode();
     }
@@ -1057,6 +1058,7 @@ EngineGui::setSceneEditorOpen(bool open)
     sceneCameraDragActive = false;
     sceneAddComponentOpen = false;
     sceneAddComponentEntity = entt::null;
+    sceneInspectorEditBefore.reset();
     if (controls) {
       controls->endPointerMode();
     }
@@ -1114,6 +1116,7 @@ EngineGui::selectSceneEntity(entt::entity entity, bool additive)
   sceneAddComponentOpen = false;
   sceneAddComponentEntity = entt::null;
   sceneGizmoHoverAxis = -1;
+  sceneInspectorEditBefore.reset();
 }
 
 void
@@ -1429,6 +1432,7 @@ EngineGui::restoreSceneSnapshot(
   sceneSelection = entt::null;
   sceneAddComponentOpen = false;
   sceneAddComponentEntity = entt::null;
+  sceneInspectorEditBefore.reset();
   if (clearHistory) {
     sceneUndoStack.clear();
     sceneRedoStack.clear();
@@ -3598,12 +3602,25 @@ makeLabeler(entt::entity entity, string component = "")
 void
 EngineGui::renderComponentPanel(entt::entity entity)
 {
+  const auto trackFieldEdit = [&](const char* label) {
+    if (ImGui::IsItemActivated() &&
+        !sceneInspectorEditBefore.has_value()) {
+      sceneInspectorEditBefore = captureSceneSnapshot();
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit() &&
+        sceneInspectorEditBefore.has_value()) {
+      pushSceneStructureCommand(label, *sceneInspectorEditBefore);
+      sceneInspectorEditBefore.reset();
+    }
+  };
+
   if (registry->any_of<Light>(entity)) {
     auto& light = registry->get<Light>(entity);
     ImGui::Text("Light Component:");
     ImGui::BeginGroup();
     ImGui::ColorEdit3(("Color##" + to_string((int)entity)).c_str(),
                       (float*)&light.color);
+    trackFieldEdit("Edit Light Color");
     if (ImGui::Button(
           ("Delete Component##Light" + to_string((int)entity)).c_str())) {
       const auto before = captureSceneSnapshot();
@@ -3626,12 +3643,16 @@ EngineGui::renderComponentPanel(entt::entity entity)
     ImGui::BeginGroup();
     ImGui::InputFloat3(("Position##" + to_string((int)entity)).c_str(),
                        (float*)&positionable.pos);
+    trackFieldEdit("Edit Position");
     ImGui::InputFloat3(("Origin##" + to_string((int)entity)).c_str(),
                        (float*)&positionable.origin);
+    trackFieldEdit("Edit Origin");
     ImGui::InputFloat3(("Rotation##" + to_string((int)entity)).c_str(),
                        (float*)&positionable.rotate);
+    trackFieldEdit("Edit Rotation");
     ImGui::InputFloat(("Scale##" + to_string((int)entity)).c_str(),
                       &positionable.scale);
+    trackFieldEdit("Edit Scale");
     if (ImGui::Button(
           ("Delete Component##Positioner" + to_string((int)entity)).c_str())) {
       const auto before = captureSceneSnapshot();
@@ -3713,20 +3734,26 @@ EngineGui::renderComponentPanel(entt::entity entity)
     ImGui::Text("Open RotateMovement");
     ImGui::InputDouble(("Degrees##toOpen" + to_string((int)entity)).c_str(),
                        &door.openMovement.degrees);
+    trackFieldEdit("Edit Door Open Degrees");
     ImGui::InputDouble(("Degrees/s##toOpen" + to_string((int)entity)).c_str(),
                        &door.openMovement.degreesPerSecond);
+    trackFieldEdit("Edit Door Open Speed");
     ImGui::InputFloat3(
       ("Rotation Axis##toOpen" + to_string((int)entity)).c_str(),
       glm::value_ptr(door.openMovement.axis));
+    trackFieldEdit("Edit Door Open Axis");
 
     ImGui::Text("Close RotateMovement");
     ImGui::InputDouble(("Degrees##toClose" + to_string((int)entity)).c_str(),
                        &door.closeMovement.degrees);
+    trackFieldEdit("Edit Door Close Degrees");
     ImGui::InputDouble(("Degrees/s##toClose" + to_string((int)entity)).c_str(),
                        &door.closeMovement.degreesPerSecond);
+    trackFieldEdit("Edit Door Close Speed");
     ImGui::InputFloat3(
       ("Rotation Axis##toClose" + to_string((int)entity)).c_str(),
       glm::value_ptr(door.closeMovement.axis));
+    trackFieldEdit("Edit Door Close Axis");
 
     ImGui::RadioButton(("Open" + to_string((int)entity)).c_str(),
                        (int*)&door.state,
@@ -3755,23 +3782,30 @@ EngineGui::renderComponentPanel(entt::entity entity)
     ImGui::Text("Key Component");
     ImGui::InputInt(("Lockable##" + to_string((int)entity)).c_str(),
                     &key.lockable);
+    trackFieldEdit("Edit Key Lockable");
     ImGui::Text("Open RotateMovement##Key");
     ImGui::InputDouble(("Degrees##toTurn" + to_string((int)entity)).c_str(),
                        &key.turnMovement.degrees);
+    trackFieldEdit("Edit Key Turn Degrees");
     ImGui::InputDouble(("Degrees/s##toTurn" + to_string((int)entity)).c_str(),
                        &key.turnMovement.degreesPerSecond);
+    trackFieldEdit("Edit Key Turn Speed");
     ImGui::InputFloat3(
       ("Rotation Axis##toTurn" + to_string((int)entity)).c_str(),
       glm::value_ptr(key.turnMovement.axis));
+    trackFieldEdit("Edit Key Turn Axis");
 
     ImGui::Text("Close RotateMovement");
     ImGui::InputDouble(("Degrees##toUnturn" + to_string((int)entity)).c_str(),
                        &key.unturnMovement.degrees);
+    trackFieldEdit("Edit Key Unturn Degrees");
     ImGui::InputDouble(("Degrees/s##toUnturn" + to_string((int)entity)).c_str(),
                        &key.unturnMovement.degreesPerSecond);
+    trackFieldEdit("Edit Key Unturn Speed");
     ImGui::InputFloat3(
       ("Rotation Axis##toUnturn" + to_string((int)entity)).c_str(),
       glm::value_ptr(key.unturnMovement.axis));
+    trackFieldEdit("Edit Key Unturn Axis");
 
     ImGui::RadioButton(("Turned##" + to_string((int)entity)).c_str(),
                        (int*)&key.state,
@@ -3801,8 +3835,10 @@ EngineGui::renderComponentPanel(entt::entity entity)
     ImGui::BeginGroup();
     ImGui::InputFloat3(("Position##Lock" + to_string((int)entity)).c_str(),
                        (float*)&lock.position);
+    trackFieldEdit("Edit Lock Position");
     ImGui::InputFloat3(("Tolerance##Lock" + to_string((int)entity)).c_str(),
                        (float*)&lock.tolerance);
+    trackFieldEdit("Edit Lock Tolerance");
     ImGui::RadioButton(("Locked##" + to_string((int)entity)).c_str(),
                        (int*)&lock.state,
                        (int)LockState::LOCKED);
@@ -3832,6 +3868,7 @@ EngineGui::renderComponentPanel(entt::entity entity)
       ImGui::InputInt(
         ("Child Id##" + to_string(i) + to_string((int)entity)).c_str(),
         &parent.childrenIds[i]);
+    trackFieldEdit("Edit Parent Child");
     }
     if (!parent.childrenIds.empty() &&
         ImGui::Button(("- Remove Child##" + to_string((int)entity)).c_str())) {
@@ -3918,11 +3955,17 @@ EngineGui::renderComponentPanel(entt::entity entity)
     int oldY = xy[1];
 
     ImGui::InputText(label("Command").c_str(), cmd, IM_ARRAYSIZE(cmd));
+    trackFieldEdit("Edit Bootable Command");
     ImGui::InputText(label("Args").c_str(), args, IM_ARRAYSIZE(args));
+    trackFieldEdit("Edit Bootable Args");
     ImGui::InputText(label("Name").c_str(), name, IM_ARRAYSIZE(name));
+    trackFieldEdit("Edit Bootable Name");
     ImGui::InputInt(label("Width").c_str(), &width);
+    trackFieldEdit("Edit Bootable Width");
     ImGui::InputInt(label("Height").c_str(), &height);
+    trackFieldEdit("Edit Bootable Height");
     ImGui::InputInt2(label("X,Y").c_str(), xy);
+    trackFieldEdit("Edit Bootable Position");
     ImGui::Text("Kill on Exit:");
     ImGui::RadioButton(label("True##KillOnExit").c_str(), &killOnExit, 1);
     ImGui::RadioButton(label("False##KillOnExit").c_str(), &killOnExit, 0);
