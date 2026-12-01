@@ -5,6 +5,8 @@ in vec3 FragPos;
 in vec3 lineColor;
 in vec4 ModelColor;
 in vec3 Normal;
+in vec3 Tangent;
+in vec3 Bitangent;
 in vec3 Barycentric;
 in vec3 VoxelColor;
 
@@ -14,6 +16,9 @@ uniform sampler2D texture_emissive1;
 uniform bool hasEmissiveTexture;
 uniform vec3 emissiveColor;
 uniform float alphaCutoff;
+uniform sampler2D texture_normal1;
+uniform bool hasNormalTexture;
+vec3 shadingNormal = vec3(0.0, 1.0, 0.0);
 uniform sampler2D appTex;
 uniform bool isApp;
 uniform vec3 dynamicObjectColor;
@@ -131,7 +136,7 @@ vec4 Light(int i, samplerCube depthMap) {
 	vec3 ambient = ambientStrength * lightColor[i];
 
 	// diffuse
-	vec3 norm = normalize(Normal);
+	vec3 norm = normalize(shadingNormal);
 	vec3 lightDir = normalize(lightPos[i] - FragPos);
 
 	float diff = max(dot(norm, lightDir), 0.0);
@@ -175,6 +180,14 @@ void main()
 		if(isLight) {
 			FragColor = vec4(lightColor[0], 1.0);
 		} else {
+			shadingNormal = normalize(Normal);
+			if (hasNormalTexture) {
+				vec3 n = normalize(Normal);
+				vec3 t = normalize(Tangent - dot(Tangent, n) * n);
+				vec3 b = normalize(Bitangent - dot(Bitangent, n) * n);
+				vec3 sampled = texture(texture_normal1, TexCoord).rgb * 2.0 - 1.0;
+				shadingNormal = normalize(mat3(t, b, n) * sampled);
+			}
 			vec3 lightOutput = vec3(0.0,0.0,0.0);
 
 			if(numLights == 1) {

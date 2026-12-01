@@ -59,6 +59,22 @@ Mesh::setupMesh()
   glVertexAttribPointer(
     2, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, Normal));
 
+  // tangent-space basis for normal maps
+  glEnableVertexAttribArray(3);
+  glVertexAttribPointer(3,
+                        3,
+                        GL_FLOAT,
+                        GL_FALSE,
+                        sizeof(Vertex),
+                        (void*)offsetof(Vertex, Tangent));
+  glEnableVertexAttribArray(4);
+  glVertexAttribPointer(4,
+                        3,
+                        GL_FLOAT,
+                        GL_FALSE,
+                        sizeof(Vertex),
+                        (void*)offsetof(Vertex, Bitangent));
+
   glBindVertexArray(0);
 }
 
@@ -68,10 +84,12 @@ Mesh::Draw(Shader& shader) const
   shader.setVec3("emissiveColor", emissiveColor);
   shader.setFloat("alphaCutoff", alphaCutoff);
   shader.setBool("hasEmissiveTexture", false);
+  shader.setBool("hasNormalTexture", false);
 
   unsigned int diffuseNr = 1;
   unsigned int specularNr = 1;
   unsigned int emissiveNr = 1;
+  unsigned int normalNr = 1;
   for (unsigned int i = 0; i < textures.size(); i++) {
     glActiveTexture(GL_TEXTURE1 +
                     i); // activate proper texture unit before binding
@@ -85,6 +103,9 @@ Mesh::Draw(Shader& shader) const
     else if (name == "texture_emissive") {
       number = std::to_string(emissiveNr++);
       shader.setBool("hasEmissiveTexture", true);
+    } else if (name == "texture_normal") {
+      number = std::to_string(normalNr++);
+      shader.setBool("hasNormalTexture", true);
     }
 
     shader.setInt((name + number).c_str(), i + 1);

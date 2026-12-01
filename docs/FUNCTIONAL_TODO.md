@@ -85,11 +85,12 @@ Multiplayer
 
 ## 完成记录
 
-- 2026-12-01：**模型材质补强（emissive / alpha mask / double-sided）**：
+- 2026-12-01：**模型材质补强（emissive / alpha mask / double-sided / normal map）**：
   - Assimp 材质的 emissive color 与 `texture_emissive` 接入 shader，支持发光材质；
   - glTF `alphaMode=MASK` 使用 alpha cutoff（discard），避免透明贴图边缘变成实心；
   - `AI_MATKEY_TWOSIDED` 的模型按材质临时关闭背面剔除；
-  - 仍不支持真正的半透明混合、normal map、PBR metallic/roughness 贴图；
+  - `aiProcess_CalcTangentSpace` + `texture_normal`/`texture_normal1`：支持 glTF/FBX/OBJ 的 normal map，Vertex 增加 tangent/bitangent；
+  - 仍不支持真正的半透明混合、PBR metallic/roughness 贴图、骨骼/蒙皮动画；
   - 98/98 单测通过。
 
 - 2026-12-01：**资产管线补强**：

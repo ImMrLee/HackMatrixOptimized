@@ -3,6 +3,8 @@ layout (location = 0) in vec3 position;
 // For lines this is a color, for other geometry it carries texcoords (z unused).
 layout (location = 1) in vec3 attr1;
 layout (location = 2) in vec3 normal;
+layout (location = 3) in vec3 tangent;
+layout (location = 4) in vec3 bitangent;
 layout (location = 7) in vec3 barycentric;
 layout (location = 8) in vec3 voxelColorIn;
 
@@ -10,6 +12,8 @@ out vec2 TexCoord;
 out vec3 lineColor;
 out vec4 ModelColor;
 out vec3 Normal;
+out vec3 Tangent;
+out vec3 Bitangent;
 out vec3 FragPos;
 out vec3 Barycentric;
 out vec3 VoxelColor;
@@ -34,6 +38,8 @@ uniform int appNumber;
 
 void main()
 {
+  Tangent = vec3(0.0);
+  Bitangent = vec3(0.0);
   // model in this case is used per call to glDrawArraysInstanced
   if(isApp) {
     if(directRender) {
@@ -47,6 +53,8 @@ void main()
     FragPos = vec3(model * vec4(position, 1.0));
     TexCoord = attr1.xy;
     Normal = normalMatrix * normal;
+    Tangent = normalMatrix * tangent;
+    Bitangent = normalMatrix * bitangent;
     Barycentric = vec3(0.0);
   } else if(isVoxel && voxelsEnabled) {
     vec4 worldPosition = model * vec4(position, 1.0);

@@ -211,6 +211,7 @@ Model::loadModel(const string& path, const string& node, ModelData& data)
   const bool importNode = !node.empty();
   unsigned int flags = aiProcess_Triangulate | aiProcess_FlipUVs |
                        aiProcess_GenSmoothNormals |
+                       aiProcess_CalcTangentSpace |
                        aiProcess_JoinIdenticalVertices;
   if (!importNode) {
     // Flatten the whole file for normal model imports. Scene-part imports keep
@@ -293,6 +294,21 @@ Model::processMesh(aiMesh* mesh, const aiScene* scene, ModelData& data)
       vertex.TexCoords = glm::vec2(0.0f, 0.0f);
     }
 
+    if (mesh->mTangents != nullptr) {
+      vertex.Tangent = glm::vec3(mesh->mTangents[i].x,
+                                 mesh->mTangents[i].y,
+                                 mesh->mTangents[i].z);
+    } else {
+      vertex.Tangent = glm::vec3(0.0f);
+    }
+    if (mesh->mBitangents != nullptr) {
+      vertex.Bitangent = glm::vec3(mesh->mBitangents[i].x,
+                                   mesh->mBitangents[i].y,
+                                   mesh->mBitangents[i].z);
+    } else {
+      vertex.Bitangent = glm::vec3(0.0f);
+    }
+
     vertices.push_back(vertex);
   }
 
@@ -334,6 +350,15 @@ Model::processMesh(aiMesh* mesh, const aiScene* scene, ModelData& data)
     vector<MeshTexture> emissiveMaps = loadMaterialTextures(
       material, aiTextureType_EMISSIVE, "texture_emissive", data, scene);
     textures.insert(textures.end(), emissiveMaps.begin(), emissiveMaps.end());
+
+    vector<MeshTexture> normalMaps = loadMaterialTextures(
+      material, aiTextureType_NORMALS, "texture_normal", data, scene);
+    if (normalMaps.empty()) {
+      // OBJ exporters commonly store bump/height maps instead.
+      normalMaps = loadMaterialTextures(
+        material, aiTextureType_HEIGHT, "texture_normal", data, scene);
+    }
+    textures.insert(textures.end(), normalMaps.begin(), normalMaps.end());
 
     aiColor3D emissive(0.0f, 0.0f, 0.0f);
     material->Get(AI_MATKEY_COLOR_EMISSIVE, emissive);
