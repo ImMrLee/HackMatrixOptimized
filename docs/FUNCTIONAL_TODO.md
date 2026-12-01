@@ -90,6 +90,7 @@ Multiplayer
   - 父节点旋转/缩放时，后代实体会绕父节点/选择中心一起变换；gizmo 与 Inspector 里直接修改父节点 Positionable 都会传播到后代；多选旋转/缩放改为围绕选中实体平均位置（共同 pivot）变换，而不是每个实体各自变换；
   - 修复 Positionable / Bootable 删除按钮之后的 use-after-free 访问；
   - Inspector 里的 Positionable、Light、Door、Key、Lock、Parent、Bootable 数值/文本字段编辑也会生成 Undo 记录（字段获得焦点时抓取快照，失焦提交）；
+  - Scene Editor 增加 `Delete` 删除选中实体、`Ctrl+D` 复制选中实体；Model 路径可在 Inspector 编辑并 Apply（生成 Undo 记录）；
   - 结构 Undo 不立即写库，仍由 Save 持久化；Close 继续恢复上次 Save 基线；
   - 98/98 单测通过。
 

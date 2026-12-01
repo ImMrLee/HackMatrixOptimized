@@ -531,7 +531,9 @@ EngineGui::renderKeyControls()
     row("Alt+W / Alt+E / Alt+R", "Move / Rotate / Scale gizmo mode");
     row("Drag X/Y/Z axis", "Move, rotate or scale selected entities");
     row("Ctrl+Left click", "Add/remove an entity from multi-selection");
-    row("Ctrl+Z", "Undo transform/reparent");
+    row("Delete", "Delete selected entities");
+    row("Ctrl+D", "Duplicate selected entities");
+    row("Ctrl+Z", "Undo transform/structure edits");
     row("Ctrl+Shift+Z / Ctrl+Y", "Redo");
     row("Drag Outliner row", "Reparent entity");
     row("Right click Outliner row", "Unparent / focus in Inspector");
@@ -1059,6 +1061,7 @@ EngineGui::setSceneEditorOpen(bool open)
     sceneAddComponentOpen = false;
     sceneAddComponentEntity = entt::null;
     sceneInspectorEditBefore.reset();
+    sceneModelPathEntity = entt::null;
     if (controls) {
       controls->endPointerMode();
     }
@@ -2984,6 +2987,18 @@ EngineGui::renderSceneEditor()
       sceneGizmoMode = SceneGizmoMode::Scale;
     }
   }
+  if (!ImGui::IsAnyItemActive() &&
+      !ImGui::IsPopupOpen("",
+                          ImGuiPopupFlags_AnyPopupId |
+                            ImGuiPopupFlags_AnyPopupLevel)) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+      deleteSelectedSceneEntities();
+    }
+    if (ImGui::GetIO().KeyCtrl &&
+        ImGui::IsKeyPressed(ImGuiKey_D, false)) {
+      duplicateSelectedSceneEntities();
+    }
+  }
   if (!ImGui::IsAnyItemActive() && ImGui::GetIO().KeyCtrl) {
     if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
       if (ImGui::GetIO().KeyShift) {
@@ -3678,8 +3693,33 @@ EngineGui::renderComponentPanel(entt::entity entity)
     auto& model = registry->get<Model>(entity);
     ImGui::Text("Model Component:");
     ImGui::BeginGroup();
-    ImGui::TextWrapped("%s", model.path.c_str());
-    ImGui::TextDisabled("Remove and re-add to change (import lands next).");
+    // Do not rebuild the text buffer while InputText owns it, or typing is
+    // overwritten every frame.
+    if (sceneModelPathEntity != entity ||
+        !ImGui::IsAnyItemActive()) {
+      sceneModelPathEntity = entity;
+      std::snprintf(sceneModelPathBuffer,
+                    sizeof(sceneModelPathBuffer),
+                    "%s",
+                    model.path.c_str());
+    }
+    ImGui::TextUnformatted("Model Path");
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputText(("##model_path" + to_string((int)entity)).c_str(),
+                     sceneModelPathBuffer,
+                     IM_ARRAYSIZE(sceneModelPathBuffer));
+    if (ImGui::Button(
+          ("Apply Model Path##" + to_string((int)entity)).c_str(),
+          ImVec2(-1.0f, 0.0f))) {
+      const std::string oldPath = model.path;
+      const std::string node = model.node;
+      const std::string newPath = sceneModelPathBuffer;
+      if (oldPath != newPath) {
+        const auto before = captureSceneSnapshot();
+        registry->emplace_or_replace<Model>(entity, newPath, node);
+        pushSceneStructureCommand("Change Model Path", before);
+      }
+    }
     if (ImGui::Button(
           ("Delete Component##Model" + to_string((int)entity)).c_str())) {
       const auto before = captureSceneSnapshot();
