@@ -1,6 +1,7 @@
 #include "model.h"
 #include <assimp/Importer.hpp>
 #include <assimp/material.h>
+#include <assimp/GltfMaterial.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <assimp/texture.h>
@@ -329,6 +330,36 @@ Model::processMesh(aiMesh* mesh, const aiScene* scene, ModelData& data)
     vector<MeshTexture> specularMaps = loadMaterialTextures(
       material, aiTextureType_SPECULAR, "texture_specular", data, scene);
     textures.insert(textures.end(), specularMaps.begin(), specularMaps.end());
+
+    vector<MeshTexture> emissiveMaps = loadMaterialTextures(
+      material, aiTextureType_EMISSIVE, "texture_emissive", data, scene);
+    textures.insert(textures.end(), emissiveMaps.begin(), emissiveMaps.end());
+
+    aiColor3D emissive(0.0f, 0.0f, 0.0f);
+    material->Get(AI_MATKEY_COLOR_EMISSIVE, emissive);
+    glm::vec3 emissiveColor(emissive.r, emissive.g, emissive.b);
+    if (!emissiveMaps.empty() && glm::length(emissiveColor) < 1e-4f) {
+      // glTF often stores the emissive factor separately; use white when the
+      // material only supplies the emissive texture.
+      emissiveColor = glm::vec3(1.0f);
+    }
+
+    float alphaCutoff = 0.0f;
+    aiString alphaMode;
+    if (material->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS &&
+        std::string(alphaMode.C_Str()) == "MASK") {
+      alphaCutoff = 0.5f;
+    }
+
+    bool doubleSided = false;
+    material->Get(AI_MATKEY_TWOSIDED, doubleSided);
+
+    return Mesh(vertices,
+                indices,
+                textures,
+                emissiveColor,
+                alphaCutoff,
+                doubleSided);
   }
 
   return Mesh(vertices, indices, textures);

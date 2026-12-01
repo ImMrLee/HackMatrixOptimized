@@ -10,6 +10,10 @@ in vec3 VoxelColor;
 
 uniform sampler2DArray allBlocks;
 uniform sampler2D texture_diffuse1;
+uniform sampler2D texture_emissive1;
+uniform bool hasEmissiveTexture;
+uniform vec3 emissiveColor;
+uniform float alphaCutoff;
 uniform sampler2D appTex;
 uniform bool isApp;
 uniform vec3 dynamicObjectColor;
@@ -197,7 +201,15 @@ void main()
 			}
 
 
-			FragColor = vec4(lightOutput,1.0) * texture(texture_diffuse1, TexCoord);
+			vec4 baseColor = texture(texture_diffuse1, TexCoord);
+			if (alphaCutoff > 0.001 && baseColor.a < alphaCutoff) {
+				discard;
+			}
+			vec3 emissive = emissiveColor;
+			if (hasEmissiveTexture) {
+				emissive *= texture(texture_emissive1, TexCoord).rgb;
+			}
+			FragColor = vec4(lightOutput, 1.0) * baseColor + vec4(emissive, 0.0);
 		}
 	} else if (isLine) {
 		FragColor = vec4(lineColor, 1.0);

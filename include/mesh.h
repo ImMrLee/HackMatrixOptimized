@@ -27,10 +27,16 @@ public:
   vector<Vertex> vertices;
   vector<unsigned int> indices;
   vector<MeshTexture> textures;
+  glm::vec3 emissiveColor{ 0.0f };
+  float alphaCutoff = 0.0f;
+  bool doubleSided = false;
 
   Mesh(vector<Vertex> vertices,
        vector<unsigned int> indices,
-       vector<MeshTexture> textures);
+       vector<MeshTexture> textures,
+       glm::vec3 emissiveColor = glm::vec3(0.0f),
+       float alphaCutoff = 0.0f,
+       bool doubleSided = false);
   void Draw(Shader& shader) const;
 
 private:

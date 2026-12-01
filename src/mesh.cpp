@@ -5,7 +5,13 @@ using namespace std;
 
 Mesh::Mesh(vector<Vertex> vertices,
            vector<unsigned int> indices,
-           vector<MeshTexture> textures)
+           vector<MeshTexture> textures,
+           glm::vec3 emissiveColor,
+           float alphaCutoff,
+           bool doubleSided)
+  : emissiveColor(emissiveColor)
+  , alphaCutoff(alphaCutoff)
+  , doubleSided(doubleSided)
 {
   this->vertices = vertices;
   this->indices = indices;
@@ -59,9 +65,13 @@ Mesh::setupMesh()
 void
 Mesh::Draw(Shader& shader) const
 {
+  shader.setVec3("emissiveColor", emissiveColor);
+  shader.setFloat("alphaCutoff", alphaCutoff);
+  shader.setBool("hasEmissiveTexture", false);
 
   unsigned int diffuseNr = 1;
   unsigned int specularNr = 1;
+  unsigned int emissiveNr = 1;
   for (unsigned int i = 0; i < textures.size(); i++) {
     glActiveTexture(GL_TEXTURE1 +
                     i); // activate proper texture unit before binding
@@ -72,6 +82,10 @@ Mesh::Draw(Shader& shader) const
       number = std::to_string(diffuseNr++);
     else if (name == "texture_specular")
       number = std::to_string(specularNr++);
+    else if (name == "texture_emissive") {
+      number = std::to_string(emissiveNr++);
+      shader.setBool("hasEmissiveTexture", true);
+    }
 
     shader.setInt((name + number).c_str(), i + 1);
     glBindTexture(GL_TEXTURE_2D, textures[i].id);
@@ -79,7 +93,13 @@ Mesh::Draw(Shader& shader) const
   glActiveTexture(GL_TEXTURE0);
 
   // draw mesh
+  if (doubleSided) {
+    glDisable(GL_CULL_FACE);
+  }
   glBindVertexArray(VAO);
   glDrawElements(GL_TRIANGLES, indices.size(), GL_UNSIGNED_INT, 0);
   glBindVertexArray(0);
+  if (doubleSided) {
+    glEnable(GL_CULL_FACE);
+  }
 }
