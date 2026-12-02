@@ -475,6 +475,7 @@ Model::loadMaterialTextures(aiMaterial* mat,
     }
     texture.type = typeName;
     textures.push_back(texture);
+    data.ownedTextures.push_back(texture.id);
     data.textures_loaded.push_back(texture);
   }
   return textures;
@@ -504,6 +505,13 @@ Model::getBoundingSphere(float scale)
     radius = std::max(radius, glm::distance(scaledPosition, center));
   }
   return BoundingSphere{ center, radius };
+}
+
+ModelData::~ModelData()
+{
+  for (const unsigned int id : ownedTextures) {
+    gl_retire::texture(id);
+  }
 }
 
 unsigned int

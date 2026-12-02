@@ -78,6 +78,7 @@ EngineGui::EngineGui(Engine* engine,
   if (const char* flip = std::getenv("HACKMATRIX_IMGUI_FLIP")) {
     imguiFlipY = std::atoi(flip) != 0;
   }
+  sceneSoakEnabled = std::getenv("HACKMATRIX_SCENE_SOAK") != nullptr;
   // Headless UI tests open the sidebar to reach the tabs; normal runs start
   // with it hidden behind the left-edge tab.
   if (std::getenv("HACKMATRIX_IMGUI_MULTIPLAYER_TAB") != nullptr ||
@@ -171,6 +172,7 @@ EngineGui::render(double& fps, int frameIndex, vector<double>& frameTimes)
     if (fps > 0)
       fps = 1.0 / fps;
   }
+  runSceneSoak();
   renderMenu(gui, fps);
   renderSceneEditor();
 
@@ -1472,6 +1474,239 @@ EngineGui::saveSceneChanges()
 {
   registry->saveAll();
   captureSceneBaseline();
+}
+
+void
+EngineGui::runSceneSoak()
+{
+  if (!sceneSoakEnabled) {
+    return;
+  }
+  if (sceneSoakWaitFrames > 0) {
+    --sceneSoakWaitFrames;
+    return;
+  }
+
+  const auto wait = [&](int frames) { sceneSoakWaitFrames = frames; };
+  const auto selectEntity = [&](entt::entity entity) {
+    sceneSelectionSet.clear();
+    sceneSelection = entt::null;
+    if (entity != entt::null && registry->valid(entity) &&
+        registry->any_of<Persistable>(entity)) {
+      sceneSelectionSet.push_back(entity);
+      sceneSelection = entity;
+    }
+  };
+
+  switch (sceneSoakStep) {
+    case 0:
+      if (!sceneEditorOpen) {
+        setSceneEditorOpen(true);
+      }
+      sceneSoakInitialBaseline = captureSceneSnapshot();
+      sceneSoakIds.clear();
+      for (auto [entity, persistable] :
+           registry->view<Persistable>().each()) {
+        sceneSoakIds.push_back(persistable.entityId);
+      }
+      std::sort(sceneSoakIds.begin(), sceneSoakIds.end());
+      sceneSoakIndex = 0;
+      sceneSoakStep = 1;
+      wait(2);
+      break;
+    case 1:
+      if (sceneSoakIndex < sceneSoakIds.size()) {
+        if (auto entity = registry->locateEntity(
+              static_cast<int>(sceneSoakIds[sceneSoakIndex]))) {
+          selectEntity(entity.value());
+        }
+        ++sceneSoakIndex;
+        wait(2);
+      } else {
+        sceneSoakStep = 2;
+        wait(2);
+      }
+      break;
+    case 2:
+      createNewEntity();
+      sceneSoakEntity = sceneSelection;
+      sceneSoakEntityId = 0;
+      if (auto* persistable =
+            registry->try_get<Persistable>(sceneSoakEntity)) {
+        sceneSoakEntityId = persistable->entityId;
+      }
+      sceneSoakStep = 3;
+      wait(2);
+      break;
+    case 3:
+      if (sceneSoakEntity != entt::null &&
+          registry->valid(sceneSoakEntity)) {
+        const auto before = captureSceneSnapshot();
+        const entt::entity e = sceneSoakEntity;
+        registry->emplace_or_replace<Model>(e, "vox/bed.obj");
+        if (auto* light = registry->try_get<Light>(e)) {
+          light->color = glm::vec3(1.0f, 0.8f, 0.6f);
+        } else {
+          registry->emplace<Light>(e, glm::vec3(1.0f, 0.8f, 0.6f));
+        }
+        registry->emplace_or_replace<RotateMovement>(
+          e, 15.0, 10.0, glm::vec3(0.0f, 1.0f, 0.0f));
+        registry->emplace_or_replace<TranslateMovement>(
+          e, glm::vec3(0.0f, 0.1f, 0.0f), 1.0);
+        registry->emplace_or_replace<Door>(
+          e,
+          Door{ RotateMovement{ 90.0, 45.0, glm::vec3(0.0f, 1.0f, 0.0f) },
+                RotateMovement{ 0.0, 45.0, glm::vec3(0.0f, 1.0f, 0.0f) },
+                DoorState::CLOSED });
+        registry->emplace_or_replace<Key>(
+          e,
+          Key{ 0,
+               TurnState::UNTURNED,
+               RotateMovement{ 90.0, 45.0, glm::vec3(0.0f, 1.0f, 0.0f) },
+               RotateMovement{ 0.0, 45.0, glm::vec3(0.0f, 1.0f, 0.0f) } });
+        registry->emplace_or_replace<Lock>(
+          e,
+          Lock{ glm::vec3(0.0f),
+                glm::vec3(0.1f),
+                LockState::UNLOCKED });
+        registry->emplace_or_replace<Parent>(e, Parent{});
+        if (auto* script = registry->try_get<Scriptable>(e)) {
+          script->language = ScriptLanguage::CPP;
+        } else {
+          registry->emplace<Scriptable>(e, "", ScriptLanguage::CPP);
+        }
+        registry->emplace_or_replace<Bootable>(
+          e,
+          Bootable("true",
+                   "",
+                   false,
+                   std::nullopt,
+                   false,
+                   std::optional<std::string>("soak"),
+                   false));
+        pushSceneStructureCommand("Soak Add Components", before);
+        selectEntity(e);
+      }
+      sceneSoakStep = 4;
+      wait(4);
+      break;
+    case 4:
+      duplicateSelectedSceneEntities();
+      sceneSoakStep = 5;
+      wait(3);
+      break;
+    case 5:
+      deleteSelectedSceneEntities();
+      sceneSoakStep = 6;
+      wait(3);
+      break;
+    case 6:
+    case 7:
+    case 8:
+      undoSceneEdit();
+      ++sceneSoakStep;
+      wait(3);
+      break;
+    case 9:
+      redoSceneEdit();
+      sceneSoakStep = 10;
+      wait(3);
+      break;
+    case 10:
+      if (sceneSoakEntityId != 0) {
+        if (auto entity = registry->locateEntity(
+              static_cast<int>(sceneSoakEntityId))) {
+          sceneSoakEntity = entity.value();
+        }
+      }
+      selectEntity(sceneSoakEntity);
+      copySelectedSceneEntities();
+      sceneSoakStep = 11;
+      wait(2);
+      break;
+    case 11:
+      pasteSceneEntities();
+      sceneSoakStep = 12;
+      wait(3);
+      break;
+    case 12:
+      deleteSelectedSceneEntities();
+      sceneSoakStep = 13;
+      wait(3);
+      break;
+    case 13:
+      undoSceneEdit();
+      sceneSoakStep = 14;
+      wait(3);
+      break;
+    case 14:
+      sceneGizmoMode = SceneGizmoMode::Rotate;
+      sceneSoakStep = 15;
+      wait(2);
+      break;
+    case 15:
+      sceneGizmoMode = SceneGizmoMode::Scale;
+      sceneSoakStep = 16;
+      wait(2);
+      break;
+    case 16:
+      sceneGizmoMode = SceneGizmoMode::Translate;
+      // Exercise cache invalidation + deferred GL deletion repeatedly.
+      if (sceneSoakEntity != entt::null &&
+          registry->valid(sceneSoakEntity) &&
+          registry->any_of<Model>(sceneSoakEntity)) {
+        const auto before = captureSceneSnapshot();
+        for (int i = 0; i < 3; ++i) {
+          Model::invalidateCache("vox/bed.obj", "");
+          registry->emplace_or_replace<Model>(
+            sceneSoakEntity, "vox/bed.obj");
+        }
+        pushSceneStructureCommand("Soak Reload Model", before);
+      }
+      sceneSoakStep = 17;
+      wait(4);
+      break;
+    case 17:
+      saveSceneChanges();
+      sceneSoakStep = 18;
+      wait(3);
+      break;
+    case 18:
+      setSceneEditorOpen(false);
+      sceneSoakStep = 19;
+      wait(4);
+      break;
+    case 19:
+      setSceneEditorOpen(true);
+      sceneSoakStep = 20;
+      wait(4);
+      break;
+    case 20:
+      if (!sceneSoakIds.empty()) {
+        if (auto entity =
+              registry->locateEntity(static_cast<int>(sceneSoakIds.front()))) {
+          selectEntity(entity.value());
+        }
+      }
+      sceneSoakStep = 21;
+      wait(3);
+      break;
+    case 21:
+      setSceneEditorOpen(false);
+      // Put the database back exactly as the soak found it, even if the run
+      // accidentally pointed at a real config.
+      restoreSceneSnapshot(sceneSoakInitialBaseline, true, true);
+      sceneBaselineValid = false;
+      sceneSoakEnabled = false;
+      spdlog::info("SCENE_SOAK PASS entities={}", sceneSoakIds.size());
+      if (engine) {
+        engine->requestQuit();
+      }
+      break;
+    default:
+      sceneSoakEnabled = false;
+      break;
+  }
 }
 
 void
@@ -3209,7 +3444,8 @@ EngineGui::renderSceneEditor()
       } else {
         undoSceneEdit();
       }
-    } else if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) {
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Y, false) &&
+               !sceneStructureLocked()) {
       redoSceneEdit();
     }
   }
@@ -3836,6 +4072,37 @@ EngineGui::renderComponentPanel(entt::entity entity)
     }
   };
 
+  // Radio buttons write the enum directly, so there is no "deactivated after
+  // edit" signal to hook. Capture the before-state lazily when the user clicks
+  // inside the Inspector, then let the widget report whether it changed.
+  std::optional<std::vector<SceneEntitySnapshot>> enumEditBefore;
+  const bool enumKeyboardActivate =
+    ImGui::IsKeyPressed(ImGuiKey_Space, false) ||
+    ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+    ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+  if ((ImGui::IsWindowHovered(
+         ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+       ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ||
+      enumKeyboardActivate) {
+    enumEditBefore = captureSceneSnapshot();
+  }
+  const auto pushEnumEdit = [&](const char* label) {
+    if (!enumEditBefore.has_value()) {
+      return;
+    }
+    pushSceneStructureCommand(label, *enumEditBefore);
+    enumEditBefore.reset();
+  };
+  const auto enumRadio = [&](const char* label,
+                             int* value,
+                             int target,
+                             const char* command) {
+    const int previous = *value;
+    if (ImGui::RadioButton(label, value, target) && previous != *value) {
+      pushEnumEdit(command);
+    }
+  };
+
   if (registry->any_of<Light>(entity)) {
     auto& light = registry->get<Light>(entity);
     ImGui::Text("Light Component:");
@@ -4015,18 +4282,22 @@ EngineGui::renderComponentPanel(entt::entity entity)
       glm::value_ptr(door.closeMovement.axis));
     trackFieldEdit("Edit Door Close Axis");
 
-    ImGui::RadioButton(("Open" + to_string((int)entity)).c_str(),
-                       (int*)&door.state,
-                       (int)DoorState::OPEN);
-    ImGui::RadioButton(("Closed" + to_string((int)entity)).c_str(),
-                       (int*)&door.state,
-                       (int)DoorState::CLOSED);
+    enumRadio(("Open" + to_string((int)entity)).c_str(),
+              (int*)&door.state,
+              (int)DoorState::OPEN,
+              "Edit Door State");
+    enumRadio(("Closed" + to_string((int)entity)).c_str(),
+              (int*)&door.state,
+              (int)DoorState::CLOSED,
+              "Edit Door State");
 
     if (ImGui::Button(("Open Door##" + to_string((int)entity)).c_str())) {
       systems::openDoor(registry, entity);
+      pushEnumEdit("Open Door");
     }
     if (ImGui::Button(("Close Door##" + to_string((int)entity)).c_str())) {
       systems::closeDoor(registry, entity);
+      pushEnumEdit("Close Door");
     }
     if (ImGui::Button(
           ("Delete Component##Door" + to_string((int)entity)).c_str())) {
@@ -4067,18 +4338,22 @@ EngineGui::renderComponentPanel(entt::entity entity)
       glm::value_ptr(key.unturnMovement.axis));
     trackFieldEdit("Edit Key Unturn Axis");
 
-    ImGui::RadioButton(("Turned##" + to_string((int)entity)).c_str(),
-                       (int*)&key.state,
-                       (int)TurnState::TURNED);
-    ImGui::RadioButton(("Unturned##" + to_string((int)entity)).c_str(),
-                       (int*)&key.state,
-                       (int)TurnState::UNTURNED);
+    enumRadio(("Turned##" + to_string((int)entity)).c_str(),
+              (int*)&key.state,
+              (int)TurnState::TURNED,
+              "Edit Key State");
+    enumRadio(("Unturned##" + to_string((int)entity)).c_str(),
+              (int*)&key.state,
+              (int)TurnState::UNTURNED,
+              "Edit Key State");
 
     if (ImGui::Button(("Turn Key##" + to_string((int)entity)).c_str())) {
       systems::turnKey(registry, entity);
+      pushEnumEdit("Turn Key");
     }
     if (ImGui::Button(("Unturn Key##" + to_string((int)entity)).c_str())) {
       systems::unturnKey(registry, entity);
+      pushEnumEdit("Unturn Key");
     }
     if (ImGui::Button(
           ("Delete Component##Key" + to_string((int)entity)).c_str())) {
@@ -4099,12 +4374,14 @@ EngineGui::renderComponentPanel(entt::entity entity)
     ImGui::InputFloat3(("Tolerance##Lock" + to_string((int)entity)).c_str(),
                        (float*)&lock.tolerance);
     trackFieldEdit("Edit Lock Tolerance");
-    ImGui::RadioButton(("Locked##" + to_string((int)entity)).c_str(),
-                       (int*)&lock.state,
-                       (int)LockState::LOCKED);
-    ImGui::RadioButton(("Unlocked##" + to_string((int)entity)).c_str(),
-                       (int*)&lock.state,
-                       (int)LockState::UNLOCKED);
+    enumRadio(("Locked##" + to_string((int)entity)).c_str(),
+              (int*)&lock.state,
+              (int)LockState::LOCKED,
+              "Edit Lock State");
+    enumRadio(("Unlocked##" + to_string((int)entity)).c_str(),
+              (int*)&lock.state,
+              (int)LockState::UNLOCKED,
+              "Edit Lock State");
     if (ImGui::Button(("Lock##" + to_string((int)entity)).c_str())) {
       // lock
     }
@@ -4155,12 +4432,18 @@ EngineGui::renderComponentPanel(entt::entity entity)
 
     auto label = makeLabeler(entity);
 
-    ImGui::RadioButton(
-      label("C++").c_str(), (int*)&scriptable.language, (int)CPP);
-    ImGui::RadioButton(
-      label("Javascript").c_str(), (int*)&scriptable.language, (int)JAVASCRIPT);
-    ImGui::RadioButton(
-      label("Python").c_str(), (int*)&scriptable.language, (int)PYTHON);
+    enumRadio(label("C++").c_str(),
+              (int*)&scriptable.language,
+              (int)CPP,
+              "Edit Script Language");
+    enumRadio(label("Javascript").c_str(),
+              (int*)&scriptable.language,
+              (int)JAVASCRIPT,
+              "Edit Script Language");
+    enumRadio(label("Python").c_str(),
+              (int*)&scriptable.language,
+              (int)PYTHON,
+              "Edit Script Language");
     if (ImGui::Button(label("Edit Script").c_str())) {
       systems::editScript(registry, entity);
     }
@@ -4226,21 +4509,50 @@ EngineGui::renderComponentPanel(entt::entity entity)
     trackFieldEdit("Edit Bootable Height");
     ImGui::InputInt2(label("X,Y").c_str(), xy);
     trackFieldEdit("Edit Bootable Position");
+    // Bootable flags are local copies written back after all widgets; defer the
+    // Undo command until the component actually changes.
+    const char* pendingBootableEnum = nullptr;
+    const auto bootableRadio = [&](const char* labelText,
+                                   int* value,
+                                   int target,
+                                   const char* command) {
+      const int previous = *value;
+      if (ImGui::RadioButton(labelText, value, target) && previous != *value) {
+        pendingBootableEnum = command;
+      }
+    };
     ImGui::Text("Kill on Exit:");
-    ImGui::RadioButton(label("True##KillOnExit").c_str(), &killOnExit, 1);
-    ImGui::RadioButton(label("False##KillOnExit").c_str(), &killOnExit, 0);
+    bootableRadio(label("True##KillOnExit").c_str(),
+                  &killOnExit,
+                  1,
+                  "Edit Bootable Flags");
+    bootableRadio(label("False##KillOnExit").c_str(),
+                  &killOnExit,
+                  0,
+                  "Edit Bootable Flags");
     if (bootable.pid.has_value()) {
       ImGui::Text("PID: %d", bootable.pid.value());
     } else {
       ImGui::Text("PID: N/A");
     }
     ImGui::Text("Transparent:");
-    ImGui::RadioButton(label("True##Transparent").c_str(), &transparent, 1);
-    ImGui::RadioButton(label("False##Transparent").c_str(), &transparent, 0);
+    bootableRadio(label("True##Transparent").c_str(),
+                  &transparent,
+                  1,
+                  "Edit Bootable Flags");
+    bootableRadio(label("False##Transparent").c_str(),
+                  &transparent,
+                  0,
+                  "Edit Bootable Flags");
     ImGui::Text("Boot on Startup");
-    ImGui::RadioButton(label("True##BootOnStartup").c_str(), &bootOnStartup, 1);
-    ImGui::RadioButton(
-      label("False##BootOnStartup").c_str(), &bootOnStartup, 0);
+    bootableRadio(label("True##BootOnStartup").c_str(),
+                  &bootOnStartup,
+                  1,
+                  "Edit Bootable Flags");
+    bootableRadio(label("False##BootOnStartup").c_str(),
+                  &bootOnStartup,
+                  0,
+                  "Edit Bootable Flags");
     bool deleted = false;
     if (ImGui::Button(label("Delete Component##Bootable").c_str())) {
       const auto before = captureSceneSnapshot();
@@ -4267,6 +4579,9 @@ EngineGui::renderComponentPanel(entt::entity entity)
         bootable.y = xy[1];
         systems::resizeBootable(registry, entity, width, height);
       }
+    }
+    if (!deleted && pendingBootableEnum != nullptr) {
+      pushEnumEdit(pendingBootableEnum);
     }
   }
 }

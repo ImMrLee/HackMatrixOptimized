@@ -784,7 +784,14 @@ Renderer::renderModels(RenderPerspective perspective)
 
   static int lastCount = 0;
   int count = 0;
-  std::vector<std::pair<float, entt::entity>> transparentModels;
+  struct TransparentMeshDraw
+  {
+    float distanceSq;
+    glm::mat4 modelMatrix;
+    glm::mat3 normalMatrix;
+    const Mesh* mesh;
+  };
+  std::vector<TransparentMeshDraw> transparentMeshes;
   for (auto [entity, p, m] : modelView.each()) {
     bool shouldDraw = systems::isOnFrustum(registry, entity, frustum);
     if(DISABLE_CULLING) {
@@ -807,38 +814,39 @@ Renderer::renderModels(RenderPerspective perspective)
     if (shouldDraw) {
       count++;
       m.Draw(*shader, false);
-      if (m.hasTransparentMeshes()) {
-        const glm::vec3 delta = p.pos - camera->position;
-        transparentModels.emplace_back(glm::dot(delta, delta), entity);
+      // Collect individual transparent meshes so large multi-material models
+      // are sorted against each other, not just against other entities.
+      if (perspective != LIGHT && !lightEntities.contains(entity)) {
+        if (const auto& data = m.data()) {
+          for (const Mesh& mesh : data->meshes) {
+            if (!mesh.alphaBlend) {
+              continue;
+            }
+            const glm::vec3 worldCenter =
+              glm::vec3(p.modelMatrix *
+                        glm::vec4(mesh.boundingCenter, 1.0f));
+            const glm::vec3 delta = worldCenter - camera->position;
+            transparentMeshes.push_back(
+              { glm::dot(delta, delta), p.modelMatrix, p.normalMatrix, &mesh });
+          }
+        }
       }
     }
     shader->setBool("isLight", false);
   }
 
   // Transparent meshes are blended after all opaque geometry, back to front.
-  if (perspective != LIGHT && !transparentModels.empty()) {
-    std::sort(transparentModels.begin(),
-              transparentModels.end(),
+  if (perspective != LIGHT && !transparentMeshes.empty()) {
+    std::sort(transparentMeshes.begin(),
+              transparentMeshes.end(),
               [](const auto& a, const auto& b) {
-                return a.first > b.first;
+                return a.distanceSq > b.distanceSq;
               });
     shader->setBool("isLight", false);
-    for (const auto& [distance, entity] : transparentModels) {
-      (void)distance;
-      if (!lightEntities.empty() && lightEntities.contains(entity)) {
-        continue;
-      }
-      if (!registry->valid(entity)) {
-        continue;
-      }
-      auto* p = registry->try_get<Positionable>(entity);
-      auto* m = registry->try_get<Model>(entity);
-      if (!p || !m) {
-        continue;
-      }
-      shader->setMatrix3("normalMatrix", p->normalMatrix);
-      shader->setMatrix4("model", p->modelMatrix);
-      m->Draw(*shader, true);
+    for (const auto& item : transparentMeshes) {
+      shader->setMatrix3("normalMatrix", item.normalMatrix);
+      shader->setMatrix4("model", item.modelMatrix);
+      item.mesh->Draw(*shader, true);
     }
   }
   if (count != lastCount) {
@@ -856,6 +864,9 @@ Renderer::render(RenderPerspective perspective,
 {
   ZoneScoped;
   TracyGpuZone("render");
+  // Release GPU objects retired since the previous frame now that a context is
+  // current. Model reloads and component deletions can happen on other threads.
+  gl_retire::drain();
   auto allWl = registry->view<WaylandApp::Component, Positionable>();
   size_t wlCount = allWl.size_hint();
   WL_RENDERER_LOG("Renderer: frame WaylandApp count=%zu\n", wlCount);

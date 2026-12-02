@@ -85,6 +85,14 @@ Multiplayer
 
 ## 完成记录
 
+- 2026-12-02：**Scene Editor 稳定性 + 渲染收尾**：
+  - 模型 GPU 资源改为可回收：`Mesh` 的 VAO/VBO/EBO 使用 RAII，`ModelData` 记录并释放自己创建的纹理；释放动作先进入线程安全队列，由渲染帧在有 GL context 时统一 `glDelete*`，避免 Reload/删除实体或退出时跨线程、无 context 删除导致崩溃；
+  - 透明物体改为**按 mesh 全局排序**：每个透明 mesh 用世界空间包围盒中心计算与相机的距离，opaque 绘制完后由远到近绘制，解决同一模型多材质透明部分的遮挡顺序；
+  - Inspector 枚举字段接入 Undo/Redo：Door/Key/Lock 状态、Scriptable 语言、Bootable 的 Kill on exit/Transparent/Boot on startup，以及 Open/Close Door、Turn/Unturn Key 按钮；
+  - 多人连接时 `Ctrl+Y` 同样遵守结构锁；
+  - 新增 `HACKMATRIX_SCENE_SOAK=1` 无头 soak：遍历所有实体、添加全部组件、Duplicate/Delete/Copy/Paste、Undo/Redo、Reload Model、Save/Close，结束后恢复打开时的快照并输出 `SCENE_SOAK PASS`；已用 release 与 ASan+UBSan 构建各跑通一次，临时 DB 内容恢复一致；
+  - 98/98 单测通过。
+
 - 2026-12-02：**Scene Editor 稳定性收口**：
   - 多人连接时 Inspector 组件编辑整体只读，结构操作（New/Delete/Duplicate/导入/组件增删/粘贴/Undo/Redo）统一锁定，避免本地场景与权威世界分叉；gizmo Transform 仍可同步；
   - Delete / Ctrl+D / Ctrl+V / Ctrl+Z 等 Scene Editor 热键同样遵守结构锁；

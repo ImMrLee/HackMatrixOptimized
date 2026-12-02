@@ -116,6 +116,19 @@ class EngineGui
     const glm::vec3& offset);
   void saveSceneChanges();
 
+  // Headless soak harness (HACKMATRIX_SCENE_SOAK=1): cycles through every
+  // persisted entity, adds all components, duplicates/deletes/copies/pastes,
+  // runs undo/redo and Save/Close, then restores the opening snapshot.
+  void runSceneSoak();
+  bool sceneSoakEnabled = false;
+  int sceneSoakStep = 0;
+  int sceneSoakWaitFrames = 0;
+  size_t sceneSoakIndex = 0;
+  std::vector<int64_t> sceneSoakIds;
+  entt::entity sceneSoakEntity = entt::null;
+  int64_t sceneSoakEntityId = 0;
+  std::vector<SceneEntitySnapshot> sceneSoakInitialBaseline;
+
   bool sceneEditorOpen = false;
   entt::entity sceneSelection = entt::null;
   std::vector<entt::entity> sceneSelectionSet;

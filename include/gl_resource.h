@@ -7,6 +7,18 @@
 // move-only to prevent accidental double-deletes. They intentionally do not
 // hide the underlying GLuint so existing call sites can bind directly.
 
+// GL objects may be released from threads (or shutdown paths) that do not have
+// a current context. Retire names instead of deleting them immediately; the
+// renderer drains the queue at the start of a frame, where the context is
+// guaranteed to be current.
+namespace gl_retire {
+void buffer(GLuint id);
+void vertexArray(GLuint id);
+void texture(GLuint id);
+// Must be called with a current GL context.
+void drain();
+}
+
 class GlBuffer
 {
 public:
@@ -37,7 +49,7 @@ public:
   void reset()
   {
     if (id != 0) {
-      glDeleteBuffers(1, &id);
+      gl_retire::buffer(id);
       id = 0;
     }
     target = 0;
@@ -89,7 +101,7 @@ public:
   void reset()
   {
     if (id != 0) {
-      glDeleteVertexArrays(1, &id);
+      gl_retire::vertexArray(id);
       id = 0;
     }
   }

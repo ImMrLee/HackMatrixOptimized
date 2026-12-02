@@ -42,10 +42,15 @@ public:
 
 struct ModelData
 {
+  ~ModelData();
   vector<Mesh> meshes;
   vector<MeshTexture> textures_loaded;
   vector<Vertex> vertices;
   string directory;
+  // Textures created by this model. Retired (not deleted) on destruction so
+  // the renderer can release them while a GL context is current, regardless of
+  // which thread drops the last reference.
+  vector<unsigned int> ownedTextures;
 };
 
 class Model

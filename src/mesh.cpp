@@ -1,4 +1,5 @@
 #include "mesh.h"
+#include <limits>
 #include <vector>
 
 using namespace std;
@@ -21,9 +22,19 @@ Mesh::Mesh(vector<Vertex> vertices,
   , doubleSided(doubleSided)
   , alphaBlend(alphaBlend)
 {
-  this->vertices = vertices;
-  this->indices = indices;
-  this->textures = textures;
+  this->vertices = std::move(vertices);
+  this->indices = std::move(indices);
+  this->textures = std::move(textures);
+
+  if (!this->vertices.empty()) {
+    glm::vec3 minBounds(std::numeric_limits<float>::max());
+    glm::vec3 maxBounds(-std::numeric_limits<float>::max());
+    for (const Vertex& vertex : this->vertices) {
+      minBounds = glm::min(minBounds, vertex.Position);
+      maxBounds = glm::max(maxBounds, vertex.Position);
+    }
+    boundingCenter = (minBounds + maxBounds) * 0.5f;
+  }
 
   setupMesh();
 }
@@ -31,22 +42,19 @@ Mesh::Mesh(vector<Vertex> vertices,
 void
 Mesh::setupMesh()
 {
-  glGenVertexArrays(1, &VAO);
-  glGenBuffers(1, &VBO);
-  glGenBuffers(1, &EBO);
-
-  glBindVertexArray(VAO);
-  glBindBuffer(GL_ARRAY_BUFFER, VBO);
+  glBindVertexArray(vao);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo);
 
   glBufferData(GL_ARRAY_BUFFER,
-               vertices.size() * sizeof(Vertex),
-               &vertices[0],
+               static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
+               vertices.empty() ? nullptr : vertices.data(),
                GL_STATIC_DRAW);
 
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-               indices.size() * sizeof(unsigned int),
-               &indices[0],
+               static_cast<GLsizeiptr>(indices.size() *
+                                       sizeof(unsigned int)),
+               indices.empty() ? nullptr : indices.data(),
                GL_STATIC_DRAW);
 
   // vertex positions
@@ -141,8 +149,11 @@ Mesh::Draw(Shader& shader, bool transparentPass) const
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
   }
-  glBindVertexArray(VAO);
-  glDrawElements(GL_TRIANGLES, indices.size(), GL_UNSIGNED_INT, 0);
+  glBindVertexArray(vao);
+  glDrawElements(GL_TRIANGLES,
+                 static_cast<GLsizei>(indices.size()),
+                 GL_UNSIGNED_INT,
+                 0);
   glBindVertexArray(0);
   if (alphaBlend) {
     glDepthMask(GL_TRUE);
