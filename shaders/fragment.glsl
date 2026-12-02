@@ -18,6 +18,9 @@ uniform vec3 emissiveColor;
 uniform float alphaCutoff;
 uniform sampler2D texture_normal1;
 uniform bool hasNormalTexture;
+uniform float materialOpacity;
+uniform float materialMetallic;
+uniform float materialRoughness;
 vec3 shadingNormal = vec3(0.0, 1.0, 0.0);
 uniform sampler2D appTex;
 uniform bool isApp;
@@ -142,8 +145,8 @@ vec4 Light(int i, samplerCube depthMap) {
 	float diff = max(dot(norm, lightDir), 0.0);
 	vec3 diffuse = diff * lightColor[i];
 
-	float specularStrength = 0.04;
-	float shininess = 32.0;
+	float specularStrength = mix(0.04, 0.25, materialMetallic);
+	float shininess = mix(128.0, 4.0, materialRoughness);
 	vec3 viewDir = normalize(viewPos - FragPos);
 	vec3 reflectDir = reflect(-lightDir, norm);
 	float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);
@@ -223,6 +226,7 @@ void main()
 				emissive *= texture(texture_emissive1, TexCoord).rgb;
 			}
 			FragColor = vec4(lightOutput, 1.0) * baseColor + vec4(emissive, 0.0);
+			FragColor.a = baseColor.a * materialOpacity;
 		}
 	} else if (isLine) {
 		FragColor = vec4(lineColor, 1.0);

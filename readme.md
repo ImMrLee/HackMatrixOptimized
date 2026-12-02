@@ -85,7 +85,7 @@ HackMatrix 使用 `wofi`.
 
 找到 Scene Editor
 
-Scene Editor 是原来的 Entity Editor 重做版：左侧 `Outliner` 显示场景实体和父子层级，支持搜索、选中、`Ctrl` 多选和拖拽 reparent；右侧 `Inspector` 编辑选中实体的 Transform 和组件；中间保留 3D 视野，点击模型可直接选取并显示选中包围圈。`WASD` 移动相机，按住鼠标中键拖动视角；顶部提供 `Move / Rotate / Scale`（快捷键 `Alt+W / Alt+E / Alt+R`）、`Undo / Redo`、`Resume / Pause`；选中后拖动红/绿/蓝 `X/Y/Z` 轴即可移动、旋转或缩放实体，松手提交到多人世界。新建/删除/组件增删/导入、Inspector 字段编辑也支持 Undo/Redo；`Delete` 删除选中实体、`Ctrl+D` 复制、`Ctrl+C`/`Ctrl+V` 复制粘贴；拖动 gizmo 时按住 `Shift` 可吸附；父节点旋转/缩放会带动后代，多选旋转/缩放围绕共同中心。左下角 `Assets` 会扫描 `vox/`、`assets/`、`models/`，`Add` 导入模型；勾选 `Import as parts` 时按 Assimp 节点拆成多个实体并保留父子层级。模型按路径缓存，同一文件只加载一份 GPU 数据；重新导出模型后可在 Inspector 点 `Reload Model`。材质支持 emissive、glTF alpha mask、double-sided 和 normal map；半透明混合/PBR metallic-roughness 仍在后续计划。多人连接时结构编辑会锁定，只允许会同步的 Transform 编辑。
+Scene Editor 是原来的 Entity Editor 重做版：左侧 `Outliner` 显示场景实体和父子层级，支持搜索、选中、`Ctrl` 多选和拖拽 reparent；右侧 `Inspector` 编辑选中实体的 Transform 和组件；中间保留 3D 视野，点击模型可直接选取并显示选中包围圈。`WASD` 移动相机，按住鼠标中键拖动视角；顶部提供 `Move / Rotate / Scale`（快捷键 `Alt+W / Alt+E / Alt+R`）、`Undo / Redo`、`Resume / Pause`；选中后拖动红/绿/蓝 `X/Y/Z` 轴即可移动、旋转或缩放实体，松手提交到多人世界。新建/删除/组件增删/导入、Inspector 字段编辑也支持 Undo/Redo；`Delete` 删除选中实体、`Ctrl+D` 复制、`Ctrl+C`/`Ctrl+V` 复制粘贴；拖动 gizmo 时按住 `Shift` 可吸附；父节点旋转/缩放会带动后代，多选旋转/缩放围绕共同中心。左下角 `Assets` 会扫描 `vox/`、`assets/`、`models/`，`Add` 导入模型；勾选 `Import as parts` 时按 Assimp 节点拆成多个实体并保留父子层级。模型按路径缓存，同一文件只加载一份 GPU 数据；重新导出模型后可在 Inspector 点 `Reload Model`。材质支持 emissive、glTF alpha mask/alpha blend、double-sided、normal map，以及 metallic/roughness factor 的简化高光；完整 PBR 贴图和骨骼动画仍在后续计划。多人连接时结构编辑会锁定，只允许会同步的 Transform 编辑。
 
 `Close` 是取消：会恢复到上次 `Save`（或刚打开编辑器）时的场景状态；只有点击 `Save` 才会把当前改动写入数据库。关闭整个程序时如果编辑器还开着，也会先丢弃未保存的编辑器改动。
 

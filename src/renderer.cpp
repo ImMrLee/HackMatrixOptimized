@@ -784,6 +784,7 @@ Renderer::renderModels(RenderPerspective perspective)
 
   static int lastCount = 0;
   int count = 0;
+  std::vector<std::pair<float, entt::entity>> transparentModels;
   for (auto [entity, p, m] : modelView.each()) {
     bool shouldDraw = systems::isOnFrustum(registry, entity, frustum);
     if(DISABLE_CULLING) {
@@ -805,9 +806,40 @@ Renderer::renderModels(RenderPerspective perspective)
 
     if (shouldDraw) {
       count++;
-      m.Draw(*shader);
+      m.Draw(*shader, false);
+      if (m.hasTransparentMeshes()) {
+        const glm::vec3 delta = p.pos - camera->position;
+        transparentModels.emplace_back(glm::dot(delta, delta), entity);
+      }
     }
     shader->setBool("isLight", false);
+  }
+
+  // Transparent meshes are blended after all opaque geometry, back to front.
+  if (perspective != LIGHT && !transparentModels.empty()) {
+    std::sort(transparentModels.begin(),
+              transparentModels.end(),
+              [](const auto& a, const auto& b) {
+                return a.first > b.first;
+              });
+    shader->setBool("isLight", false);
+    for (const auto& [distance, entity] : transparentModels) {
+      (void)distance;
+      if (!lightEntities.empty() && lightEntities.contains(entity)) {
+        continue;
+      }
+      if (!registry->valid(entity)) {
+        continue;
+      }
+      auto* p = registry->try_get<Positionable>(entity);
+      auto* m = registry->try_get<Model>(entity);
+      if (!p || !m) {
+        continue;
+      }
+      shader->setMatrix3("normalMatrix", p->normalMatrix);
+      shader->setMatrix4("model", p->modelMatrix);
+      m->Draw(*shader, true);
+    }
   }
   if (count != lastCount) {
     stringstream countSS;

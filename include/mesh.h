@@ -31,15 +31,23 @@ public:
   vector<MeshTexture> textures;
   glm::vec3 emissiveColor{ 0.0f };
   float alphaCutoff = 0.0f;
+  float opacity = 1.0f;
+  float metallic = 0.0f;
+  float roughness = 0.5f;
   bool doubleSided = false;
+  bool alphaBlend = false;
 
   Mesh(vector<Vertex> vertices,
        vector<unsigned int> indices,
        vector<MeshTexture> textures,
        glm::vec3 emissiveColor = glm::vec3(0.0f),
        float alphaCutoff = 0.0f,
-       bool doubleSided = false);
-  void Draw(Shader& shader) const;
+       bool doubleSided = false,
+       bool alphaBlend = false,
+       float opacity = 1.0f,
+       float metallic = 0.0f,
+       float roughness = 0.5f);
+  void Draw(Shader& shader, bool transparentPass = false) const;
 
 private:
   //  render data

@@ -8,10 +8,18 @@ Mesh::Mesh(vector<Vertex> vertices,
            vector<MeshTexture> textures,
            glm::vec3 emissiveColor,
            float alphaCutoff,
-           bool doubleSided)
+           bool doubleSided,
+           bool alphaBlend,
+           float opacity,
+           float metallic,
+           float roughness)
   : emissiveColor(emissiveColor)
   , alphaCutoff(alphaCutoff)
+  , opacity(opacity)
+  , metallic(metallic)
+  , roughness(roughness)
   , doubleSided(doubleSided)
+  , alphaBlend(alphaBlend)
 {
   this->vertices = vertices;
   this->indices = indices;
@@ -79,10 +87,16 @@ Mesh::setupMesh()
 }
 
 void
-Mesh::Draw(Shader& shader) const
+Mesh::Draw(Shader& shader, bool transparentPass) const
 {
+  if (alphaBlend != transparentPass) {
+    return;
+  }
   shader.setVec3("emissiveColor", emissiveColor);
   shader.setFloat("alphaCutoff", alphaCutoff);
+  shader.setFloat("materialOpacity", opacity);
+  shader.setFloat("materialMetallic", metallic);
+  shader.setFloat("materialRoughness", roughness);
   shader.setBool("hasEmissiveTexture", false);
   shader.setBool("hasNormalTexture", false);
 
@@ -117,9 +131,18 @@ Mesh::Draw(Shader& shader) const
   if (doubleSided) {
     glDisable(GL_CULL_FACE);
   }
+  if (alphaBlend) {
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+  }
   glBindVertexArray(VAO);
   glDrawElements(GL_TRIANGLES, indices.size(), GL_UNSIGNED_INT, 0);
   glBindVertexArray(0);
+  if (alphaBlend) {
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+  }
   if (doubleSided) {
     glEnable(GL_CULL_FACE);
   }

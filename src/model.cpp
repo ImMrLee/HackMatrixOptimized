@@ -183,14 +183,28 @@ findNodeByName(aiNode* node, const std::string& name)
 } // namespace
 
 void
-Model::Draw(Shader& shader)
+Model::Draw(Shader& shader, bool transparentPass)
 {
   if (!modelData) {
     return;
   }
   for (unsigned int i = 0; i < modelData->meshes.size(); i++) {
-    modelData->meshes[i].Draw(shader);
+    modelData->meshes[i].Draw(shader, transparentPass);
   }
+}
+
+bool
+Model::hasTransparentMeshes() const
+{
+  if (!modelData) {
+    return false;
+  }
+  for (const Mesh& mesh : modelData->meshes) {
+    if (mesh.alphaBlend) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void
@@ -370,11 +384,29 @@ Model::processMesh(aiMesh* mesh, const aiScene* scene, ModelData& data)
     }
 
     float alphaCutoff = 0.0f;
+    bool alphaBlend = false;
     aiString alphaMode;
-    if (material->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS &&
-        std::string(alphaMode.C_Str()) == "MASK") {
-      alphaCutoff = 0.5f;
+    if (material->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS) {
+      const std::string mode = alphaMode.C_Str();
+      if (mode == "MASK") {
+        alphaCutoff = 0.5f;
+      } else if (mode == "BLEND") {
+        alphaBlend = true;
+      }
     }
+
+    float opacity = 1.0f;
+    material->Get(AI_MATKEY_OPACITY, opacity);
+    if (opacity < 0.999f && alphaCutoff <= 0.0f) {
+      alphaBlend = true;
+    }
+
+    float metallic = 0.0f;
+    float roughness = 0.5f;
+    material->Get(AI_MATKEY_METALLIC_FACTOR, metallic);
+    material->Get(AI_MATKEY_ROUGHNESS_FACTOR, roughness);
+    metallic = std::clamp(metallic, 0.0f, 1.0f);
+    roughness = std::clamp(roughness, 0.03f, 1.0f);
 
     bool doubleSided = false;
     material->Get(AI_MATKEY_TWOSIDED, doubleSided);
@@ -384,7 +416,11 @@ Model::processMesh(aiMesh* mesh, const aiScene* scene, ModelData& data)
                 textures,
                 emissiveColor,
                 alphaCutoff,
-                doubleSided);
+                doubleSided,
+                alphaBlend,
+                opacity,
+                metallic,
+                roughness);
   }
 
   return Mesh(vertices, indices, textures);

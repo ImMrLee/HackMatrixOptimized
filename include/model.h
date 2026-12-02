@@ -54,7 +54,8 @@ public:
   string path;
   string node; // optional Assimp node name for scene-part imports
   Model(string path, string node = "");
-  void Draw(Shader& shader);
+  void Draw(Shader& shader, bool transparentPass = false);
+  bool hasTransparentMeshes() const;
 
   BoundingSphere getBoundingSphere(float scale);
   const std::shared_ptr<const ModelData>& data() const { return modelData; }
