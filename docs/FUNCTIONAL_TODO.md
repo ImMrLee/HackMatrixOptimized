@@ -85,6 +85,12 @@ Multiplayer
 
 ## 完成记录
 
+- 2026-12-02：**Scene Editor 稳定性收口**：
+  - 多人连接时 Inspector 组件编辑整体只读，结构操作（New/Delete/Duplicate/导入/组件增删/粘贴/Undo/Redo）统一锁定，避免本地场景与权威世界分叉；gizmo Transform 仍可同步；
+  - Delete / Ctrl+D / Ctrl+V / Ctrl+Z 等 Scene Editor 热键同样遵守结构锁；
+  - 场景快照恢复时不再删除后启动的 `WaylandApp` / `MultiPlayer::RemoteApp` 实体，避免 Undo/Close 误伤正在运行的窗口；
+  - 单机模式不受结构锁影响；98/98 单测通过。
+
 - 2026-12-01：**模型材质补强（emissive / alpha mask / double-sided / normal map）**：
   - Assimp 材质的 emissive color 与 `texture_emissive` 接入 shader，支持发光材质；
   - glTF `alphaMode=MASK` 使用 alpha cutoff（discard），避免透明贴图边缘变成实心；

@@ -18,6 +18,7 @@
 #include "imgui/imgui.h"
 #include "logger.h"
 #include "persister.h"
+#include "remote_app.h"
 #include "string"
 #include <algorithm>
 #include <cctype>
@@ -1252,7 +1253,9 @@ EngineGui::restoreSceneSnapshot(
   }
   for (const entt::entity entity : currentEntities) {
     auto* persistable = registry->try_get<Persistable>(entity);
-    if (persistable && !baselineIds.contains(persistable->entityId)) {
+    if (persistable && !baselineIds.contains(persistable->entityId) &&
+        !registry->any_of<WaylandApp::Component>(entity) &&
+        !registry->any_of<MultiPlayer::RemoteApp::Component>(entity)) {
       registry->depersist(entity);
     }
   }
@@ -1576,6 +1579,10 @@ void
 EngineGui::pasteSceneEntities()
 {
   if (sceneClipboard.empty()) {
+  if (sceneStructureLocked()) {
+    return;
+  }
+
     return;
   }
   const auto before = captureSceneSnapshot();
@@ -1633,6 +1640,10 @@ void
 EngineGui::deleteSelectedSceneEntities()
 {
   pruneSceneSelection();
+  if (sceneStructureLocked()) {
+    return;
+  }
+
   const auto before = captureSceneSnapshot();
 
   std::unordered_set<int64_t> ids;
@@ -1685,6 +1696,10 @@ void
 EngineGui::duplicateSelectedSceneEntities()
 {
   pruneSceneSelection();
+  if (sceneStructureLocked()) {
+    return;
+  }
+
   const auto before = captureSceneSnapshot();
 
   std::vector<entt::entity> sources = sceneSelectionSet;
@@ -1752,6 +1767,10 @@ void
 EngineGui::applySceneReparent(entt::entity child, entt::entity newParent)
 {
   if (child == entt::null || !registry->valid(child)) {
+  if (sceneStructureLocked()) {
+    return;
+  }
+
     return;
   }
   const entt::entity oldParent = sceneParentEntity(registry, child);
@@ -1972,13 +1991,13 @@ EngineGui::renderSceneToolbar(const ImVec2& pos, const ImVec2& size)
   modeButton("Scale", SceneGizmoMode::Scale);
 
   ImGui::SameLine();
-  ImGui::BeginDisabled(sceneUndoStack.empty());
+  ImGui::BeginDisabled(structureLocked || sceneUndoStack.empty());
   if (ImGui::Button("Undo")) {
     undoSceneEdit();
   }
   ImGui::EndDisabled();
   ImGui::SameLine();
-  ImGui::BeginDisabled(sceneRedoStack.empty());
+  ImGui::BeginDisabled(structureLocked || sceneRedoStack.empty());
   if (ImGui::Button("Redo")) {
     redoSceneEdit();
   }
@@ -2238,6 +2257,7 @@ EngineGui::renderSceneInspector(const ImVec2& pos, const ImVec2& size)
   ImGui::EndDisabled();
   ImGui::Separator();
 
+  ImGui::BeginDisabled(structureLocked);
   renderComponentPanel(sceneSelection);
 
   ImGui::Separator();
@@ -2252,6 +2272,7 @@ EngineGui::renderSceneInspector(const ImVec2& pos, const ImVec2& size)
     }
     addComponentPanel(sceneSelection, sceneAddComponentOpen);
   }
+  ImGui::EndDisabled();
 
   ImGui::End();
 }
@@ -2306,6 +2327,10 @@ void
 EngineGui::importSceneAsset(const std::string& path)
 {
   if (path.empty()) {
+  if (sceneStructureLocked()) {
+    return;
+  }
+
     return;
   }
   const auto before = captureSceneSnapshot();
@@ -2325,6 +2350,10 @@ void
 EngineGui::importSceneAssetAsParts(const std::string& path)
 {
   const auto before = captureSceneSnapshot();
+  if (sceneStructureLocked()) {
+    return;
+  }
+
   Assimp::Importer importer;
   const aiScene* scene = importer.ReadFile(
     path,
@@ -3157,20 +3186,24 @@ EngineGui::renderSceneEditor()
       !ImGui::IsPopupOpen("",
                           ImGuiPopupFlags_AnyPopupId |
                             ImGuiPopupFlags_AnyPopupLevel)) {
-    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
-      deleteSelectedSceneEntities();
-    }
-    if (ImGui::GetIO().KeyCtrl &&
-        ImGui::IsKeyPressed(ImGuiKey_D, false)) {
-      duplicateSelectedSceneEntities();
+    if (!sceneStructureLocked()) {
+      if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+        deleteSelectedSceneEntities();
+      }
+      if (ImGui::GetIO().KeyCtrl &&
+          ImGui::IsKeyPressed(ImGuiKey_D, false)) {
+        duplicateSelectedSceneEntities();
+      }
     }
   }
   if (!ImGui::IsAnyItemActive() && ImGui::GetIO().KeyCtrl) {
     if (ImGui::IsKeyPressed(ImGuiKey_C, false)) {
       copySelectedSceneEntities();
-    } else if (ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+    } else if (ImGui::IsKeyPressed(ImGuiKey_V, false) &&
+               !sceneStructureLocked()) {
       pasteSceneEntities();
-    } else if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Z, false) &&
+               !sceneStructureLocked()) {
       if (ImGui::GetIO().KeyShift) {
         redoSceneEdit();
       } else {
@@ -3493,6 +3526,10 @@ void
 EngineGui::createNewEntity()
 {
   const auto before = captureSceneSnapshot();
+  if (sceneStructureLocked()) {
+    return;
+  }
+
   const entt::entity newEntity = registry->createPersistent();
 
   // A Scene Editor entity is only useful if it can be placed in the world, so
