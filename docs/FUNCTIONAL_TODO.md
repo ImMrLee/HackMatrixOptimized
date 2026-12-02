@@ -106,7 +106,7 @@ Multiplayer
   - `aiProcess_CalcTangentSpace` + `texture_normal`/`texture_normal1`：支持 glTF/FBX/OBJ 的 normal map，Vertex 增加 tangent/bitangent；
   - glTF `alphaMode=BLEND` / opacity<1：透明材质在 opaque 之后按实体距离由远到近绘制，关闭深度写入并启用 alpha blend；
   - metallic/roughness factor 接入 shader（影响高光强度和锐度），并支持 glTF packed `texture_metalRoughness1`（G=roughness，B=metallic）；仍是简化 Phong 近似，不是完整 PBR BRDF；
-  - 仍不支持 IBL、骨骼/蒙皮动画；透明网格只按实体排序，未按 mesh 排序；
+  - 仍不支持 IBL、骨骼/蒙皮动画；透明网格当时只按实体排序（2026-12-02 已改为按 mesh 全局排序）；
   - 98/98 单测通过。
 
 - 2026-12-01：**资产管线补强**：
