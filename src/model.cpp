@@ -374,6 +374,16 @@ Model::processMesh(aiMesh* mesh, const aiScene* scene, ModelData& data)
     }
     textures.insert(textures.end(), normalMaps.begin(), normalMaps.end());
 
+    vector<MeshTexture> metalRoughnessMaps = loadMaterialTextures(
+      material,
+      aiTextureType_GLTF_METALLIC_ROUGHNESS,
+      "texture_metalRoughness",
+      data,
+      scene);
+    textures.insert(textures.end(),
+                    metalRoughnessMaps.begin(),
+                    metalRoughnessMaps.end());
+
     aiColor3D emissive(0.0f, 0.0f, 0.0f);
     material->Get(AI_MATKEY_COLOR_EMISSIVE, emissive);
     glm::vec3 emissiveColor(emissive.r, emissive.g, emissive.b);

@@ -18,10 +18,14 @@ uniform vec3 emissiveColor;
 uniform float alphaCutoff;
 uniform sampler2D texture_normal1;
 uniform bool hasNormalTexture;
+uniform sampler2D texture_metalRoughness1;
+uniform bool hasMetalRoughnessTexture;
 uniform float materialOpacity;
 uniform float materialMetallic;
 uniform float materialRoughness;
 vec3 shadingNormal = vec3(0.0, 1.0, 0.0);
+float shadingMetallic = 0.0;
+float shadingRoughness = 0.5;
 uniform sampler2D appTex;
 uniform bool isApp;
 uniform vec3 dynamicObjectColor;
@@ -145,8 +149,8 @@ vec4 Light(int i, samplerCube depthMap) {
 	float diff = max(dot(norm, lightDir), 0.0);
 	vec3 diffuse = diff * lightColor[i];
 
-	float specularStrength = mix(0.04, 0.25, materialMetallic);
-	float shininess = mix(128.0, 4.0, materialRoughness);
+	float specularStrength = mix(0.04, 0.25, shadingMetallic);
+	float shininess = mix(128.0, 4.0, shadingRoughness);
 	vec3 viewDir = normalize(viewPos - FragPos);
 	vec3 reflectDir = reflect(-lightDir, norm);
 	float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);
@@ -190,6 +194,13 @@ void main()
 				vec3 b = normalize(Bitangent - dot(Bitangent, n) * n);
 				vec3 sampled = texture(texture_normal1, TexCoord).rgb * 2.0 - 1.0;
 				shadingNormal = normalize(mat3(t, b, n) * sampled);
+			}
+			shadingMetallic = materialMetallic;
+			shadingRoughness = materialRoughness;
+			if (hasMetalRoughnessTexture) {
+				vec4 metalRoughness = texture(texture_metalRoughness1, TexCoord);
+				shadingRoughness *= metalRoughness.g;
+				shadingMetallic *= metalRoughness.b;
 			}
 			vec3 lightOutput = vec3(0.0,0.0,0.0);
 

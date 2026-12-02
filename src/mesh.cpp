@@ -99,11 +99,13 @@ Mesh::Draw(Shader& shader, bool transparentPass) const
   shader.setFloat("materialRoughness", roughness);
   shader.setBool("hasEmissiveTexture", false);
   shader.setBool("hasNormalTexture", false);
+  shader.setBool("hasMetalRoughnessTexture", false);
 
   unsigned int diffuseNr = 1;
   unsigned int specularNr = 1;
   unsigned int emissiveNr = 1;
   unsigned int normalNr = 1;
+  unsigned int metalRoughnessNr = 1;
   for (unsigned int i = 0; i < textures.size(); i++) {
     glActiveTexture(GL_TEXTURE1 +
                     i); // activate proper texture unit before binding
@@ -120,6 +122,9 @@ Mesh::Draw(Shader& shader, bool transparentPass) const
     } else if (name == "texture_normal") {
       number = std::to_string(normalNr++);
       shader.setBool("hasNormalTexture", true);
+    } else if (name == "texture_metalRoughness") {
+      number = std::to_string(metalRoughnessNr++);
+      shader.setBool("hasMetalRoughnessTexture", true);
     }
 
     shader.setInt((name + number).c_str(), i + 1);
