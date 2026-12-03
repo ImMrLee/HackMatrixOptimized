@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <memory>
 #include <utility>
 #include <EGL/egl.h>
@@ -271,6 +272,28 @@ handle_output_frame(wl_listener* listener, void* data)
 
   int width = handle->swapchain ? handle->swapchain->width : 1;
   int height = handle->swapchain ? handle->swapchain->height : 1;
+
+  // Headless CI (and machines without a DRM render node) fall back to wlroots'
+  // pixman renderer. HackMatrix's 3D engine is GLES2-only, so exit cleanly
+  // instead of asserting. Real desktop sessions always pick the GLES2 renderer.
+  if (!wlr_renderer_is_gles2(server->renderer)) {
+    static bool warnedNoGles2 = false;
+    if (!warnedNoGles2) {
+      warnedNoGles2 = true;
+      wlr_log(WLR_ERROR,
+              "HackMatrix requires a GLES2 renderer; 3D engine unavailable");
+      if (const char* logPath = std::getenv("MATRIX_WLROOTS_OUTPUT")) {
+        std::ofstream out(logPath, std::ios::app);
+        out << "engine: no GLES2 renderer; 3D engine unavailable\n";
+      }
+    }
+    wlr_render_pass_submit(pass);
+    wlr_output_state_finish(&output_state);
+    wlr_buffer_unlock(buffer);
+    wl_display_terminate(server->display);
+    return;
+  }
+
   // Reduce log spam in hot path; enable by setting WLROOTS_FRAME_LOG=1.
   ensure_glad(server);
 

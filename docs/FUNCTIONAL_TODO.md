@@ -85,6 +85,12 @@ Multiplayer
 
 ## 完成记录
 
+- 2026-12-03：**无 GLES2 环境的启动不再断言，修复 CI headless smoke**：
+  - 无 DRM render node 时 wlroots 会退回 pixman renderer；`handle_output_frame` 之前仍强制调用 GLES2 API，触发 `wlr_renderer_is_gles2` 断言；
+  - 现在检测到非 GLES2 renderer 时记录 `HackMatrix requires a GLES2 renderer; 3D engine unavailable`，释放当前 buffer 并干净退出，不再 abort；
+  - `matrix_wayland_basic` 在没有 GLES2 时读取该日志并 `GTEST_SKIP`，GPU/DRM 环境仍照常验证 `engine: VOXEL_API_BIND=`；CI 增加 `WLR_RENDERER_ALLOW_SOFTWARE=1`，未来有软件 DRM 设备时可直接跑 GLES2；
+  - 98/98 单测、release soak、GPU headless smoke、无 DRM headless smoke 均通过。
+
 - 2026-12-02：**Scene Editor 稳定性 + 渲染收尾**：
   - 模型 GPU 资源改为可回收：`Mesh` 的 VAO/VBO/EBO 使用 RAII，`ModelData` 记录并释放自己创建的纹理；释放动作先进入线程安全队列，由渲染帧在有 GL context 时统一 `glDelete*`，避免 Reload/删除实体或退出时跨线程、无 context 删除导致崩溃；
   - 透明物体改为**按 mesh 全局排序**：每个透明 mesh 用世界空间包围盒中心计算与相机的距离，opaque 绘制完后由远到近绘制，解决同一模型多材质透明部分的遮挡顺序；

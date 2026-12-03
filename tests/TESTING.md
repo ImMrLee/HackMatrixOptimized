@@ -42,6 +42,11 @@ built from, so tests exercise shipped code rather than a copy of it.
 - **Log assertion:** the engine writes `engine: VOXEL_API_BIND=...` to the path in
   `MATRIX_WLROOTS_OUTPUT`. Tests must set that variable; otherwise the log stays
   empty (the engine only writes when it is set).
+- **No GLES2 / no DRM render node:** wlroots falls back to its pixman renderer.
+  HackMatrix then logs `engine: no GLES2 renderer; 3D engine unavailable`, exits
+  cleanly instead of asserting, and `matrix_wayland_basic` skips the engine
+  assertion. This is what the GitHub Actions container does; set
+  `WLR_RENDERER_ALLOW_SOFTWARE=1` when a software DRM device is available.
 - **Input simulation:** keyboard events go through the ZMQ `KEY_REPLAY` API.
 - **ZMQ endpoints:** `VOXEL_API_ADDR_FOR_TEST` when set, otherwise
   `tcp://127.0.0.1:3345`.

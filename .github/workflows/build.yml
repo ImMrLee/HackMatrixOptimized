@@ -16,8 +16,10 @@ jobs:
       matrix:
         build_type: [Release, Debug]
     env:
-      # No GPU in CI; force Mesa's software rasteriser for the headless boot test.
+      # No GPU in CI; force Mesa's software rasteriser for the headless boot
+      # test. wlroots refuses software EGL devices unless this is set.
       LIBGL_ALWAYS_SOFTWARE: "1"
+      WLR_RENDERER_ALLOW_SOFTWARE: "1"
 
     steps:
       - name: Install dependencies

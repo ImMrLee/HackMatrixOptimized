@@ -47,6 +47,8 @@ static std::string rstrip(const std::string& in)
   return in.substr(0, end + 1);
 }
 
+static bool gNoGles2Renderer = false;
+
 class WaylandBasicTest : public ::testing::Test
 {
 protected:
@@ -129,11 +131,40 @@ TEST_F(WaylandBasicTest, LogsEngineBootstrapLine)
   // engine.cpp writes "engine: VOXEL_API_BIND=..." to MATRIX_WLROOTS_OUTPUT when
   // it initialises. The older "startup: ..." instrumentation these tests used
   // to assert on has been removed from the engine.
+  //
+  // Machines without a DRM render node (for example the GitHub Actions
+  // container) only get wlroots' pixman renderer, so the 3D engine cannot
+  // initialise. In that case the compositor logs "3D engine unavailable" and
+  // exits cleanly; skip the engine assertion instead of failing the boot smoke
+  // test.
   std::string line;
-  bool found = wait_for_log_line_contains(
-    logFile, "engine: VOXEL_API_BIND=", &line, 200, 100);
-  EXPECT_TRUE(found) << "Expected engine bootstrap log line";
-  if (found) {
+  bool engineLine = false;
+  bool compositorOnly = false;
+  for (int i = 0; i < 200 && !engineLine && !compositorOnly; ++i) {
+    std::ifstream in(logFile);
+    std::string current;
+    while (std::getline(in, current)) {
+      if (current.find("engine: VOXEL_API_BIND=") != std::string::npos) {
+        engineLine = true;
+        line = current;
+      } else if (current.find("3D engine unavailable") !=
+                 std::string::npos) {
+        compositorOnly = true;
+      }
+    }
+    if (!engineLine && !compositorOnly) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+  }
+
+  if (!engineLine && compositorOnly) {
+    gNoGles2Renderer = true;
+    GTEST_SKIP() << "No GLES2 renderer on this machine; headless compositor "
+                    "exited cleanly without the 3D engine";
+  }
+
+  EXPECT_TRUE(engineLine) << "Expected engine bootstrap log line";
+  if (engineLine) {
     auto pos = line.find("VOXEL_API_BIND=");
     ASSERT_NE(pos, std::string::npos);
     std::string value =
@@ -145,6 +176,9 @@ TEST_F(WaylandBasicTest, LogsEngineBootstrapLine)
 
 TEST_F(WaylandBasicTest, CompositorStaysAliveAfterStartup)
 {
+  if (gNoGles2Renderer) {
+    GTEST_SKIP() << "No GLES2 renderer on this machine";
+  }
   // A crash-on-startup regression would show up as the child exiting quickly.
   std::this_thread::sleep_for(std::chrono::seconds(3));
   ASSERT_GT(compPid, 0);
