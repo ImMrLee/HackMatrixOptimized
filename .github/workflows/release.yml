@@ -32,9 +32,27 @@ jobs:
     permissions:
       contents: write # push the release tag, so pkgver() sees it
     steps:
+      # actions/checkout needs git inside the container. Install dependencies
+      # first, otherwise checkout falls back to the REST API downloader, which
+      # cannot handle "submodules: recursive".
+      - name: Install packaging dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel shadow ca-certificates cmake git meson ninja patch zstd \
+            protobuf wayland wayland-protocols \
+            libdrm libxkbcommon pixman mesa libglvnd lcms2 systemd-libs \
+            seatd libdisplay-info libliftoff libinput libxcb \
+            xcb-util-errors xcb-util-wm xcb-util-renderutil \
+            assimp fmt spdlog sqlite zeromq ffmpeg \
+            gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad \
+            gst-libav libnice \
+            vulkan-icd-loader vulkan-headers hwdata glslang \
+            libx11 xorg-xwayland
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
           submodules: recursive
 
       - name: Create release tag
@@ -54,20 +72,6 @@ jobs:
             git tag "$TAG" "$GITHUB_SHA"
             git push origin "refs/tags/$TAG"
           fi
-
-      - name: Install packaging dependencies
-        run: |
-          pacman -Syu --noconfirm --needed \
-            base-devel shadow cmake git meson ninja patch zstd \
-            protobuf wayland wayland-protocols \
-            libdrm libxkbcommon pixman mesa libglvnd lcms2 systemd-libs \
-            seatd libdisplay-info libliftoff libinput libxcb \
-            xcb-util-errors xcb-util-wm xcb-util-renderutil \
-            assimp fmt spdlog sqlite zeromq ffmpeg \
-            gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad \
-            gst-libav libnice \
-            vulkan-icd-loader vulkan-headers hwdata glslang \
-            libx11 xorg-xwayland
 
       - name: Build Arch packages
         env:
@@ -115,8 +119,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Full history is needed by --generate-notes.
+          # Full history and tags are needed by --generate-notes.
           fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/download-artifact@v4
         with:
