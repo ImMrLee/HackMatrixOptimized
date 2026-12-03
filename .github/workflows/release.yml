@@ -1,0 +1,66 @@
+name: release
+
+# Manual release: run from the Actions tab, enter a tag such as v1.2.
+# The workflow first reuses build.yml (build + unit tests + headless smoke),
+# then creates the tag and a GitHub Release with generated notes.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, must look like v1.2 or v1.2.0"
+        required: true
+        type: string
+      draft:
+        description: "Create the GitHub Release as a draft"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history is needed by --generate-notes and for git describe.
+          fetch-depth: 0
+
+      - name: Validate tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+ ]]; then
+            echo "::error::Tag must start with v<major>.<minor>, for example v1.2"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists"
+            exit 1
+          fi
+
+      - name: Create tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          args=(
+            release create "$TAG"
+            --target "$GITHUB_SHA"
+            --title "$TAG"
+            --generate-notes
+          )
+          if [[ "${{ inputs.draft }}" == "true" ]]; then
+            args+=(--draft)
+          fi
+          gh "${args[@]}"
+          gh release view "$TAG" --json url,isDraft,tagName \
+            --template 'release: {{.tagName}} draft={{.isDraft}} {{.url}}{{"\n"}}'

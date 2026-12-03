@@ -101,7 +101,7 @@ pkgver() {
   else
     cd "$srcdir/HackMatrix"
   fi
-  printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git describe --long --tags --always | sed 's/\([^-]*-g\)/r\1/;s/-/./g;s/^v//')"
+  printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git describe --long --tags --match 'v*' --always | sed 's/\([^-]*-g\)/r\1/;s/-/./g;s/^v//')"
 }
 
 prepare() {
