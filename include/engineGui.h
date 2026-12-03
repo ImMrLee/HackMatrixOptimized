@@ -172,7 +172,6 @@ class EngineGui
   bool sceneSimulationPaused = true;
   entt::entity pickSceneEntity(float mouseX, float mouseY);
   void drawSceneSelectionOverlay(const ImVec2& clipMin, const ImVec2& clipMax);
-  entt::entity duplicateEntity(entt::entity source);
 
   // Scene Editor camera navigation: WASD moves, middle-drag looks around.
   bool sceneCameraDragActive = false;

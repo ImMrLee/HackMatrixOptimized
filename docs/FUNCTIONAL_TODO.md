@@ -85,6 +85,12 @@ Multiplayer
 
 ## 完成记录
 
+- 2026-12-03：**修饰键转发修复 + 层级 Duplicate**：
+  - 根因：ImGui 的 `io.KeyCtrl` / `io.KeyShift` 来自保留的 `ImGuiMod_*` 事件，之前只发送 `ImGuiKey_LeftCtrl` / `LeftShift`，所以 Ctrl+Z、Ctrl+Y、Ctrl+左键多选、Ctrl+D/C/V、Shift 吸附全部失效；
+  - 新增 `ImGuiModifierTracker` + `forwardKeysymToImGui()`，同时发送真实修饰键和 `ImGuiMod_Ctrl/Shift/Alt/Super`，左右键任一按住都保持状态；新增 3 个单测（含 ImGuiIO 实际状态验证），102/102 通过；
+  - `Duplicate` 改成复制选中实体及全部后代，并重建新的 `Parent.childrenIds` 映射，与复制/粘贴行为一致；修复粘贴在剪贴板为空时绕过结构锁的判断；
+  - release soak、ASan soak、GPU headless smoke、无 DRM headless smoke 均通过。
+
 - 2026-12-03：**无 GLES2 环境的启动不再断言，修复 CI headless smoke**：
   - 无 DRM render node 时 wlroots 会退回 pixman renderer；`handle_output_frame` 之前仍强制调用 GLES2 API，触发 `wlr_renderer_is_gles2` 断言；
   - 现在检测到非 GLES2 renderer 时记录 `HackMatrix requires a GLES2 renderer; 3D engine unavailable`，释放当前 buffer 并干净退出，不再 abort；

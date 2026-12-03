@@ -50,3 +50,73 @@ TEST(ImguiKeymap, UnknownKeysAreNone)
   EXPECT_EQ(keysymToImGuiKey(XKB_KEY_NoSymbol), ImGuiKey_None);
   EXPECT_EQ(keysymToImGuiKey(XKB_KEY_F35), ImGuiKey_None);
 }
+
+TEST(ImguiKeymap, ModifierFlags)
+{
+  EXPECT_EQ(keysymToImGuiModifier(XKB_KEY_Control_L), ImGuiMod_Ctrl);
+  EXPECT_EQ(keysymToImGuiModifier(XKB_KEY_Control_R), ImGuiMod_Ctrl);
+  EXPECT_EQ(keysymToImGuiModifier(XKB_KEY_Shift_L), ImGuiMod_Shift);
+  EXPECT_EQ(keysymToImGuiModifier(XKB_KEY_Shift_R), ImGuiMod_Shift);
+  EXPECT_EQ(keysymToImGuiModifier(XKB_KEY_Alt_L), ImGuiMod_Alt);
+  EXPECT_EQ(keysymToImGuiModifier(XKB_KEY_Super_R), ImGuiMod_Super);
+  EXPECT_EQ(keysymToImGuiModifier(XKB_KEY_z), 0);
+}
+
+TEST(ImguiKeymap, ModifierSides)
+{
+  EXPECT_EQ(keysymToImGuiModifierSide(XKB_KEY_Control_L), 0);
+  EXPECT_EQ(keysymToImGuiModifierSide(XKB_KEY_Control_R), 1);
+  EXPECT_EQ(keysymToImGuiModifierSide(XKB_KEY_Shift_L), 0);
+  EXPECT_EQ(keysymToImGuiModifierSide(XKB_KEY_Shift_R), 1);
+  EXPECT_EQ(keysymToImGuiModifierSide(XKB_KEY_z), -1);
+}
+
+TEST(ImguiKeymap, ModifierTrackerKeepsEitherSideHeld)
+{
+  ImGuiModifierTracker tracker;
+  EXPECT_FALSE(tracker.down(ImGuiMod_Ctrl));
+
+  EXPECT_TRUE(tracker.update(XKB_KEY_Control_L, true));
+  EXPECT_TRUE(tracker.down(ImGuiMod_Ctrl));
+
+  EXPECT_TRUE(tracker.update(XKB_KEY_Control_R, true));
+  EXPECT_TRUE(tracker.down(ImGuiMod_Ctrl));
+
+  EXPECT_TRUE(tracker.update(XKB_KEY_Control_L, false));
+  EXPECT_TRUE(tracker.down(ImGuiMod_Ctrl));
+
+  EXPECT_TRUE(tracker.update(XKB_KEY_Control_R, false));
+  EXPECT_FALSE(tracker.down(ImGuiMod_Ctrl));
+
+  EXPECT_FALSE(tracker.update(XKB_KEY_z, true));
+  EXPECT_FALSE(tracker.down(ImGuiMod_Shift));
+}
+
+TEST(ImguiKeymap, ModifierEventsReachImGuiIo)
+{
+  ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.DisplaySize = ImVec2(1280.0f, 720.0f);
+  io.DeltaTime = 1.0f / 60.0f;
+  io.Fonts->AddFontDefault();
+  io.Fonts->Build();
+
+  ImGuiModifierTracker tracker;
+  forwardKeysymToImGui(io, tracker, XKB_KEY_Control_L, true);
+  ImGui::NewFrame();
+  EXPECT_TRUE(io.KeyCtrl);
+  ImGui::EndFrame();
+
+  forwardKeysymToImGui(io, tracker, XKB_KEY_Control_L, false);
+  ImGui::NewFrame();
+  EXPECT_FALSE(io.KeyCtrl);
+  ImGui::EndFrame();
+
+  forwardKeysymToImGui(io, tracker, XKB_KEY_Shift_L, true);
+  ImGui::NewFrame();
+  EXPECT_TRUE(io.KeyShift);
+  EXPECT_FALSE(io.KeyCtrl);
+  ImGui::EndFrame();
+
+  ImGui::DestroyContext();
+}

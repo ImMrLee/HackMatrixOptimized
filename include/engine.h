@@ -7,6 +7,7 @@
 #include "world.h"
 #include "entity.h"
 #include "engineGui.h"
+#include "imgui_keymap.h"
 #include "MultiPlayer/Client.h"
 #include "MultiPlayer/Server.h"
 #ifdef MATRIX_ENABLE_WEBGUI
@@ -55,6 +56,7 @@ private:
   std::shared_ptr<LoggerVector> setupLogger();
   void disableKeysIfImguiActive();
   bool imguiMouseCapture = false;
+  ImGuiModifierTracker imguiModifiers_;
 
   void setupRegistry();
   void initializeMemberObjs();

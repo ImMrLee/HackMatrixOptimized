@@ -1813,11 +1813,7 @@ EngineGui::copySelectedSceneEntities()
 void
 EngineGui::pasteSceneEntities()
 {
-  if (sceneClipboard.empty()) {
-  if (sceneStructureLocked()) {
-    return;
-  }
-
+  if (sceneClipboard.empty() || sceneStructureLocked()) {
     return;
   }
   const auto before = captureSceneSnapshot();
@@ -1942,16 +1938,58 @@ EngineGui::duplicateSelectedSceneEntities()
     sources.push_back(sceneSelection);
   }
 
-  std::vector<entt::entity> copies;
-  copies.reserve(sources.size());
+  // Duplicate the selected entities together with their descendants, mirroring
+  // copy/paste. This preserves imported scene hierarchies and Parent links.
+  std::unordered_set<int64_t> sourceIds;
   for (const entt::entity source : sources) {
-    if (source != entt::null && registry->valid(source)) {
-      const entt::entity copy = duplicateEntity(source);
-      if (copy != entt::null) {
-        copies.push_back(copy);
-      }
+    if (source == entt::null || !registry->valid(source)) {
+      continue;
+    }
+    if (auto* persistable = registry->try_get<Persistable>(source)) {
+      sourceIds.insert(persistable->entityId);
+    }
+    sceneCollectDescendantIds(registry, source, sourceIds);
+  }
+  if (sourceIds.empty()) {
+    return;
+  }
+
+  std::vector<SceneEntitySnapshot> snapshots;
+  for (const auto& snapshot : captureSceneSnapshot()) {
+    if (sourceIds.contains(snapshot.entityId)) {
+      snapshots.push_back(snapshot);
     }
   }
+
+  const glm::vec3 offset(0.5f, 0.0f, 0.5f);
+  std::unordered_map<int64_t, entt::entity> newIds;
+  std::vector<entt::entity> copies;
+  copies.reserve(snapshots.size());
+  for (const auto& snapshot : snapshots) {
+    const entt::entity copy =
+      createSceneEntityFromSnapshot(snapshot, offset);
+    newIds[snapshot.entityId] = copy;
+    copies.push_back(copy);
+  }
+
+  // Rebuild Parent child IDs for the new copies; children outside the copied
+  // hierarchy are dropped instead of pointing at the originals.
+  for (size_t i = 0; i < snapshots.size(); ++i) {
+    if (!snapshots[i].parent.has_value()) {
+      continue;
+    }
+    std::vector<int> children;
+    for (const int oldChildId : snapshots[i].parent->childrenIds) {
+      const auto mapped = newIds.find(static_cast<int64_t>(oldChildId));
+      if (mapped == newIds.end()) {
+        continue;
+      }
+      const auto& persistable = registry->get<Persistable>(mapped->second);
+      children.push_back(static_cast<int>(persistable.entityId));
+    }
+    registry->emplace<Parent>(copies[i], Parent{ children });
+  }
+
   if (copies.empty()) {
     return;
   }
@@ -2066,79 +2104,6 @@ EngineGui::redoSceneEdit()
     command.redo();
   }
   sceneUndoStack.push_back(std::move(command));
-}
-
-entt::entity
-EngineGui::duplicateEntity(entt::entity source)
-{
-  if (source == entt::null || !registry->valid(source) ||
-      !registry->any_of<Persistable>(source)) {
-    return entt::null;
-  }
-
-  const entt::entity duplicate = registry->createPersistent();
-
-  if (auto* model = registry->try_get<Model>(source)) {
-    registry->emplace<Model>(duplicate, model->path, model->node);
-  }
-  if (auto* positionable = registry->try_get<Positionable>(source)) {
-    const float offset =
-      0.5f * std::max(0.05f, std::abs(positionable->scale));
-    registry->emplace<Positionable>(
-      duplicate,
-      positionable->pos + glm::vec3(offset, 0.0f, 0.0f),
-      positionable->origin,
-      positionable->rotate,
-      positionable->scale);
-  }
-  if (auto* light = registry->try_get<Light>(source)) {
-    registry->emplace<Light>(duplicate, light->color);
-  }
-  if (auto* rotate = registry->try_get<RotateMovement>(source)) {
-    registry->emplace<RotateMovement>(
-      duplicate,
-      RotateMovement{ rotate->degrees, rotate->degreesPerSecond, rotate->axis });
-  }
-  if (auto* translate = registry->try_get<TranslateMovement>(source)) {
-    registry->emplace<TranslateMovement>(
-      duplicate,
-      TranslateMovement{ translate->delta, translate->unitsPerSecond });
-  }
-  if (auto* door = registry->try_get<Door>(source)) {
-    registry->emplace<Door>(
-      duplicate,
-      Door{ RotateMovement{ door->openMovement.degrees,
-                            door->openMovement.degreesPerSecond,
-                            door->openMovement.axis },
-            RotateMovement{ door->closeMovement.degrees,
-                            door->closeMovement.degreesPerSecond,
-                            door->closeMovement.axis },
-            door->state });
-  }
-  if (auto* key = registry->try_get<Key>(source)) {
-    registry->emplace<Key>(
-      duplicate,
-      Key{ key->lockable,
-           key->state,
-           RotateMovement{ key->turnMovement.degrees,
-                           key->turnMovement.degreesPerSecond,
-                           key->turnMovement.axis },
-           RotateMovement{ key->unturnMovement.degrees,
-                           key->unturnMovement.degreesPerSecond,
-                           key->unturnMovement.axis } });
-  }
-  if (auto* lock = registry->try_get<Lock>(source)) {
-    registry->emplace<Lock>(
-      duplicate, Lock{ lock->position, lock->tolerance, lock->state });
-  }
-  if (auto* script = registry->try_get<Scriptable>(source)) {
-    registry->emplace<Scriptable>(
-      duplicate, script->getScript(), script->language);
-  }
-
-  // Parent and Bootable are intentionally not copied yet: duplicating a
-  // hierarchy or launching a second application needs its own semantics.
-  return duplicate;
 }
 
 void

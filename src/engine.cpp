@@ -423,10 +423,7 @@ Engine::updateImGuiKey(xkb_keysym_t sym, bool pressed)
     return;
   }
   ImGuiIO& io = ImGui::GetIO();
-  const ImGuiKey key = keysymToImGuiKey(sym);
-  if (key != ImGuiKey_None) {
-    io.AddKeyEvent(key, pressed);
-  }
+  forwardKeysymToImGui(io, imguiModifiers_, sym, pressed);
   if (pressed) {
     const uint32_t codepoint = xkb_keysym_to_utf32(sym);
     if (codepoint > 0) {
