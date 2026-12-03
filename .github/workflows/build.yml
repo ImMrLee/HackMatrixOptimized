@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  # Allow release.yml to reuse this build/test gate.
+  workflow_call:
 
 jobs:
   arch:

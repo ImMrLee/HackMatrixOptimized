@@ -1,0 +1,145 @@
+name: release
+
+# Manual release: run from the Actions tab, enter a tag such as v1.2.
+# The workflow reuses build.yml (build + unit tests + headless smoke), creates
+# the tag, builds both Arch packages inside an Arch container, then creates a
+# GitHub Release with generated notes and the .pkg.tar.zst assets attached.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, must look like v1.2 or v1.2.0"
+        required: true
+        type: string
+      draft:
+        description: "Create the GitHub Release as a draft"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/build.yml
+
+  package:
+    needs: verify
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    permissions:
+      contents: write # push the release tag, so pkgver() sees it
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Create release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+ ]]; then
+            echo "::error::Tag must start with v<major>.<minor>, for example v1.2"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            if [[ "$(git rev-list -n 1 "$TAG")" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $TAG already exists on another commit"
+              exit 1
+            fi
+          else
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+
+      - name: Install packaging dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel shadow cmake git meson ninja patch zstd \
+            protobuf wayland wayland-protocols \
+            libdrm libxkbcommon pixman mesa libglvnd lcms2 systemd-libs \
+            seatd libdisplay-info libliftoff libinput libxcb \
+            xcb-util-errors xcb-util-wm xcb-util-renderutil \
+            assimp fmt spdlog sqlite zeromq ffmpeg \
+            gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad \
+            gst-libav libnice \
+            vulkan-icd-loader vulkan-headers hwdata glslang \
+            libx11 xorg-xwayland
+
+      - name: Build Arch packages
+        env:
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: |
+          useradd -m builder
+          runuser -u builder -- git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+
+          mkdir -p /tmp/hm-client /tmp/hm-server /tmp/hm-out
+          cp distributions/arch/PKGBUILD \
+             distributions/arch/HackMatrix.desktop \
+             distributions/arch/matrix-script \
+             /tmp/hm-client/
+          cp distributions/arch/PKGBUILD-server /tmp/hm-server/PKGBUILD
+          cp distributions/arch/matrix-server-script /tmp/hm-server/
+          chown -R builder:builder /tmp/hm-client /tmp/hm-server /tmp/hm-out
+
+          runuser -u builder -- env \
+            HACKMATRIX_LOCAL_SOURCE="$GITHUB_WORKSPACE" \
+            PKGDEST=/tmp/hm-out \
+            MAKEFLAGS="-j$(nproc)" \
+            bash -c 'cd /tmp/hm-client && makepkg -f --nodeps'
+          runuser -u builder -- env \
+            HACKMATRIX_LOCAL_SOURCE="$GITHUB_WORKSPACE" \
+            PKGDEST=/tmp/hm-out \
+            MAKEFLAGS="-j$(nproc)" \
+            bash -c 'cd /tmp/hm-server && makepkg -f --nodeps'
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp /tmp/hm-out/*.pkg.tar.zst "$GITHUB_WORKSPACE/dist/"
+          ls -lh "$GITHUB_WORKSPACE/dist"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-packages
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history is needed by --generate-notes.
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: arch-packages
+          path: dist
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.pkg.tar.zst --clobber
+          else
+            args=(
+              release create "$TAG"
+              --title "$TAG"
+              --generate-notes
+            )
+            if [[ "${{ inputs.draft }}" == "true" ]]; then
+              args+=(--draft)
+            fi
+            gh "${args[@]}" dist/*.pkg.tar.zst
+          fi
+          gh release view "$TAG" --json url,isDraft,tagName \
+            --template 'release: {{.tagName}} draft={{.isDraft}} {{.url}}{{"\n"}}'
