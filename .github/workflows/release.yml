@@ -1,14 +1,9 @@
 name: release
 
 # Manual release: run from the Actions tab, enter a tag such as v1.2.
-<<<<<<< HEAD
 # The workflow reuses build.yml (build + unit tests + headless smoke), creates
 # the tag, builds both Arch packages inside an Arch container, then creates a
 # GitHub Release with generated notes and the .pkg.tar.zst assets attached.
-=======
-# The workflow first reuses build.yml (build + unit tests + headless smoke),
-# then creates the tag and a GitHub Release with generated notes.
->>>>>>> 0d229771dc09e1bd0fe61e078572e9f6b07a2f1b
 on:
   workflow_dispatch:
     inputs:
@@ -29,7 +24,6 @@ jobs:
   verify:
     uses: ./.github/workflows/build.yml
 
-<<<<<<< HEAD
   package:
     needs: verify
     runs-on: ubuntu-latest
@@ -44,20 +38,6 @@ jobs:
           submodules: recursive
 
       - name: Create release tag
-=======
-  release:
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # Full history is needed by --generate-notes and for git describe.
-          fetch-depth: 0
-
-      - name: Validate tag
->>>>>>> 0d229771dc09e1bd0fe61e078572e9f6b07a2f1b
         env:
           TAG: ${{ inputs.tag }}
         run: |
@@ -65,7 +45,6 @@ jobs:
             echo "::error::Tag must start with v<major>.<minor>, for example v1.2"
             exit 1
           fi
-<<<<<<< HEAD
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             if [[ "$(git rev-list -n 1 "$TAG")" != "$GITHUB_SHA" ]]; then
               echo "::error::Tag $TAG already exists on another commit"
@@ -145,19 +124,10 @@ jobs:
           path: dist
 
       - name: Create or update GitHub Release
-=======
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "::error::Tag $TAG already exists"
-            exit 1
-          fi
-
-      - name: Create tag and GitHub Release
->>>>>>> 0d229771dc09e1bd0fe61e078572e9f6b07a2f1b
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-<<<<<<< HEAD
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.pkg.tar.zst --clobber
           else
@@ -171,17 +141,5 @@ jobs:
             fi
             gh "${args[@]}" dist/*.pkg.tar.zst
           fi
-=======
-          args=(
-            release create "$TAG"
-            --target "$GITHUB_SHA"
-            --title "$TAG"
-            --generate-notes
-          )
-          if [[ "${{ inputs.draft }}" == "true" ]]; then
-            args+=(--draft)
-          fi
-          gh "${args[@]}"
->>>>>>> 0d229771dc09e1bd0fe61e078572e9f6b07a2f1b
           gh release view "$TAG" --json url,isDraft,tagName \
             --template 'release: {{.tagName}} draft={{.isDraft}} {{.url}}{{"\n"}}'
