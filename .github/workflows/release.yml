@@ -59,6 +59,8 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: |
+          # The container checkout can be owned by a different UID.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+ ]]; then
             echo "::error::Tag must start with v<major>.<minor>, for example v1.2"
             exit 1
